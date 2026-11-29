@@ -417,9 +417,7 @@ fn cookie_header(cookies: &std::collections::HashMap<String, String>, use_jsh: b
         "WLSSC",
     ];
     for name in cookies.keys() {
-        if !order.contains(&name.as_str())
-            && (name == "uaid" || name.starts_with("__Host-"))
-        {
+        if !order.contains(&name.as_str()) && (name == "uaid" || name.starts_with("__Host-")) {
             order.push(name.as_str());
         }
     }
@@ -711,7 +709,10 @@ example.com\tTRUE\t/\tTRUE\t0\tirrelevant\tnope
         assert!(!cookies.contains_key("irrelevant")); // wrong domain dropped
         assert!(!cookies.contains_key("Dead")); // "Disabled" value dropped
         // JSHP must lead, in fixed order, with the "; " separator.
-        assert_eq!(cookie_header(&cookies, false), "JSHP=abc123; MSPAuth=tok+val");
+        assert_eq!(
+            cookie_header(&cookies, false),
+            "JSHP=abc123; MSPAuth=tok+val"
+        );
         assert_eq!(percent_decode("a%2Bb+c%2F"), "a+b c/");
     }
 

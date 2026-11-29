@@ -283,6 +283,8 @@ pub(super) async fn run(
     let mut upstream = tokio::spawn(server_to_client(session.clone(), server.reader));
     let mut downstream = tokio::spawn(client_to_server(session.clone(), client.reader));
     session.spawn(modules::super_friends::run(session.clone()));
+    // Start today's/this week's/this month's /daily baseline before any games.
+    session.spawn(commands::snapshot_own_stats(session.clone()));
     // Auto-broadcast: if enabled in settings, register a broadcast on login so a
     // friend can /watch without the player running /bc on each game. Quiet on
     // failure (e.g. the rendezvous server being unreachable) so a normal game isn't

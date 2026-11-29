@@ -155,6 +155,9 @@ For a comprehensive guide on all features of the Jagprox Launcher, please refer 
 * `/gt | /gametrack [hour|day|log] [hour count if used with hour]`
   Shows you the stats for the given hours/day or logs your last games.
 
+* `/daily | /weekly | /monthly [mode]`
+  Your stats for today, this week or this month in the last mode you played (Duels uses the sub-mode from your last `/play`), or in the mode you name, e.g. `/daily bedwars` (finals, FKDR, WLR, ...) or `/daily combo`. Counts from the first time JagProx saw your stats in that day/week/month.
+
 * `/bc <on|off|accept|deny|status>`
   Live game broadcasting: let a friend spectate your Hypixel game through your proxy, peer-to-peer, with Hypixel only ever seeing you. `/bc on` starts broadcasting; a join request shows a clickable **[Accept]**/**[Deny]**. See [BROADCASTING.md](BROADCASTING.md).
 

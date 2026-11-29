@@ -595,6 +595,11 @@ impl Hypixel {
             .map(str::to_string)
     }
 
+    /// Drops the cached player data, so the next [`Self::stats`] call is fresh.
+    pub fn forget_stats(&self, uuid: &str) {
+        self.inner.stats.remove(&uuid.to_string());
+    }
+
     /// Player data, cached for 5 minutes. `None` if Hypixel has never seen the player.
     pub async fn stats(&self, uuid: &str) -> ApiResult<Option<PlayerData>> {
         if uuid.is_empty() {

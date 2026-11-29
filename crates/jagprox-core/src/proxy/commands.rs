@@ -17,6 +17,7 @@ use crate::log::{debug, log};
 use crate::reports::{self, DIVIDER};
 use crate::stat_format;
 use crate::stat_helper::{self, get_stat_value};
+use crate::stat_snapshots::{self, Window};
 
 fn normalize_action(action: Option<&str>) -> Option<String> {
     action.map(|a| match a {
@@ -140,6 +141,15 @@ pub fn handle(s: &Session, message: &str) -> bool {
         "link" => run(Box::pin(async move { link(&s2).await })),
         "gametrack" | "gt" => run(Box::pin(async move { gametrack(&s2, args).await })),
         "leaderboard" => run(Box::pin(async move { leaderboard(&s2, args).await })),
+        "daily" => run(Box::pin(async move {
+            period_stats(&s2, Window::Daily, args).await
+        })),
+        "weekly" => run(Box::pin(async move {
+            period_stats(&s2, Window::Weekly, args).await
+        })),
+        "monthly" => run(Box::pin(async move {
+            period_stats(&s2, Window::Monthly, args).await
+        })),
         _ => false,
     }
 }
@@ -310,6 +320,100 @@ async fn statcheck(s: &Session, args: Vec<String>) -> Result<(), String> {
             Err(e) => log(format!("Telemetry dispatch failed: {e}")),
         }
     }
+    Ok(())
+}
+
+/// Your own fresh player object, or `None` (already told the player why).
+async fn own_player(s: &Session) -> Option<std::sync::Arc<Value>> {
+    s.hypixel().forget_stats(s.uuid());
+    match s.hypixel().stats(s.uuid()).await {
+        Ok(Some(d)) => Some(d.player),
+        Ok(None) => {
+            s.chat("§cHypixel has no stats for you yet.");
+            None
+        }
+        Err(e) => {
+            s.chat(&format!("§cCould not fetch your stats: {e}"));
+            None
+        }
+    }
+}
+
+/// On login: starts any day/week/month window that has no snapshot yet.
+pub(super) async fn snapshot_own_stats(s: Session) {
+    if let Ok(Some(d)) = s.hypixel().stats(s.uuid()).await {
+        stat_snapshots::baseline(s.uuid(), &d.player, Window::Daily);
+    }
+}
+
+/// The mode of the last game: the sidebar names the game; for Duels the last
+/// `/play duels_<mode>` names the sub-mode, when it is one `/daily` knows.
+fn last_mode(s: &Session) -> Option<&'static constants::GameInfo> {
+    let st = s.state();
+    let current = constants::game_mode(st.queue.current_game_key.as_deref()?)?;
+    let played = st.last_play_command.as_deref().map(str::to_lowercase);
+    let sub = played
+        .as_deref()
+        .and_then(|c| c.strip_prefix("/play duels_"))
+        .and_then(|p| {
+            constants::GAME_MODES
+                .iter()
+                .map(|(_, g)| g)
+                .find(|g| g.api_name == current.api_name && !g.prefix.is_empty() && g.prefix == p)
+        });
+    Some(sub.unwrap_or(current))
+}
+
+/// `/daily|/weekly|/monthly [mode]`: your stats since the day/week/month started.
+async fn period_stats(s: &Session, window: Window, args: Vec<String>) -> Result<(), String> {
+    let game = match args.first() {
+        Some(mode) => match constants::game_mode(&mode.to_lowercase()) {
+            Some(g) => g,
+            None => {
+                s.chat(&format!("§cUnknown game mode: {mode}"));
+                s.chat("§eUse /sc ? to see all available gamemodes.");
+                return Ok(());
+            }
+        },
+        None => match last_mode(s) {
+            Some(g) => g,
+            None => {
+                s.chat("§cPlay a game first, or name a mode, e.g. §f/daily bedwars§c.");
+                return Ok(());
+            }
+        },
+    };
+    let Some(player) = own_player(s).await else {
+        return Ok(());
+    };
+    let Some(then) = stat_snapshots::baseline(s.uuid(), &player, window) else {
+        s.chat(&format!(
+            "§dStarted tracking §f{}§d. Play some games and check again.",
+            window.label().to_lowercase()
+        ));
+        return Ok(());
+    };
+    let now = stat_format::get_mode_stats(Some(&player), game);
+    let d = stat_snapshots::since(&now, &stat_format::get_mode_stats(Some(&then), game));
+    let games = if d.games > 0.0 {
+        d.games
+    } else {
+        d.wins + d.losses
+    };
+    let mut lines = vec![
+        DIVIDER.to_string(),
+        format!("§8[§5{}§8] §d{}", game.display_name, window.label()),
+        format!("§dGames §5» §f{}", to_locale(games)),
+    ];
+    lines.extend(stat_format::format_stat_lines(&d, game.api_name));
+    if let Some(gain) = d.level.filter(|l| *l > 0.0) {
+        lines.push(format!("§dLevels Gained §5» §f+{}", to_locale(gain)));
+    }
+    if stat_format::has_winstreaks(game.api_name) {
+        lines.push(stat_format::format_winstreak_line(&d));
+    }
+    lines.push(DIVIDER.to_string());
+    show_lines(s, &lines);
     Ok(())
 }
 
@@ -696,6 +800,10 @@ fn help(s: &Session) {
         (
             "/gametrack <hour [n]|day|log>".into(),
             "Shows your tracked wins and losses (alias: /gt).",
+        ),
+        (
+            "/daily|/weekly|/monthly [mode]".into(),
+            "Your stats today/this week/this month (default: the last mode you played).",
         ),
         ("/drpc".into(), "Toggles the Discord Rich Presence."),
         (

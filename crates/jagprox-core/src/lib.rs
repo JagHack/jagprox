@@ -20,6 +20,7 @@ pub mod proxy;
 pub mod reports;
 pub mod stat_format;
 pub mod stat_helper;
+pub mod stat_snapshots;
 pub mod update;
 pub mod web_login;
 
