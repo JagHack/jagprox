@@ -93,7 +93,7 @@ On first launch, `config.yml` and `aliases.json` are created in the JagProx data
 Notable `config.yml` options:
 
 - `port` / `host`: where the proxy listens (default `127.0.0.1:2107`, so only your own PC can connect). Changing them needs a proxy restart.
-- `queue_stats`: per-game automatic lobby stat checks (`bw`, `skywars`, `duels`).
+- `queue_stats`: per-game automatic lobby stat checks (`bw`, `skywars`, `duels`). With `bw` on, anyone who chats in a Bed Wars pre-game lobby is also stat-checked once.
 - `debug_mode`: extra diagnostic lines in the log.
 - `stats_telemetry`: off by default. When on, `/sc` shares the looked-up player's win count with the JagProx website.
 

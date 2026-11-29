@@ -2,7 +2,7 @@
 //! and at game start sends `/wtfmap` and (after the teleport) `/who`, then stat-checks
 //! everyone in the game. Duels opponents are checked from the "Opponent:" line.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -45,6 +45,8 @@ pub struct QueueStats {
     /// Players collected from `/who` while capturing, with a capture id.
     who: Option<(u64, Vec<String>)>,
     next_capture: u64,
+    /// Some while in a Bed Wars pre-game lobby: names already auto-checked there.
+    pregame: Option<HashSet<String>>,
 }
 
 impl QueueStats {
@@ -106,9 +108,13 @@ pub fn handle(st: &mut State, s: &Session, packet: &mut ServerPacket) -> bool {
             st.queue.has_triggered = false;
             st.queue.awaiting_teleport = false;
             st.queue.who = None;
+            st.queue.pregame = None;
         }
         // A server switch: the map belongs to the server just left.
-        ServerPacket::JoinGame(_) | ServerPacket::Respawn(_) => st.queue.current_map = None,
+        ServerPacket::JoinGame(_) | ServerPacket::Respawn(_) => {
+            st.queue.current_map = None;
+            st.queue.pregame = None;
+        }
         ServerPacket::Position(_) if st.queue.awaiting_teleport => {
             st.queue.awaiting_teleport = false;
             // /who is only useful for Bed Wars and SkyWars; Duels uses the "Opponent:" line.
@@ -256,6 +262,8 @@ fn handle_chat(st: &mut State, s: &Session, clean: &str) {
         }
     }
 
+    pregame_chat(st, s, clean);
+
     if !st.queue.has_triggered
         && let Some(key) = st.queue.current_game_key.clone()
         && GAME_START_MESSAGES.iter().any(|m| clean.contains(m))
@@ -263,6 +271,7 @@ fn handle_chat(st: &mut State, s: &Session, clean: &str) {
     {
         st.queue.has_triggered = true;
         st.queue.awaiting_teleport = true;
+        st.queue.pregame = None;
         log(format!(
             "Game start message detected for '{key}'. Awaiting teleport to execute /who."
         ));
@@ -273,6 +282,52 @@ fn handle_chat(st: &mut State, s: &Session, clean: &str) {
             log("Game start detected. Sending /wtfmap to capture map name.");
         });
     }
+}
+
+/// Bed Wars pre-game lobby: the first time someone chats, show their `/sc bw`.
+fn pregame_chat(st: &mut State, s: &Session, clean: &str) {
+    if st.queue.current_game_key.as_deref() != Some("bw") || st.queue.has_triggered {
+        return;
+    }
+    // "X has joined (n/m)!" only appears in a pre-game lobby, never the main lobby.
+    if chat_sender(clean).is_none() && clean.contains(" has joined (") && clean.ends_with(")!") {
+        st.queue.pregame.get_or_insert_with(HashSet::new);
+        return;
+    }
+    let Some(checked) = &mut st.queue.pregame else {
+        return;
+    };
+    let Some(name) = chat_sender(clean) else {
+        return;
+    };
+    if name.eq_ignore_ascii_case(s.username())
+        || !is_enabled_for(s, "bw")
+        || !checked.insert(name.to_lowercase())
+    {
+        return;
+    }
+    log(format!(
+        "Pre-game chat from {name}, auto-checking Bed Wars stats."
+    ));
+    let session = s.clone();
+    s.spawn(async move {
+        lookups::statcheck(&session, "bw", &name).await;
+    });
+}
+
+/// `"[MVP+] Name: hi"` / `"Name: hi"` → `"Name"`, for a single-line player chat message.
+fn chat_sender(clean: &str) -> Option<String> {
+    if clean.contains(['\n', '\r']) {
+        return None;
+    }
+    let (head, _) = clean.split_once(": ")?;
+    let name = match head.strip_prefix('[') {
+        Some(rest) => rest.split_once("] ")?.1,
+        None => head,
+    };
+    let valid = (1..=16).contains(&name.len())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    valid.then(|| name.to_string())
 }
 
 /// Called with the state locked, so it must not lock it again.
@@ -312,6 +367,16 @@ mod tests {
             Some("[MVP+] Notch")
         );
         assert_eq!(opponent("Opponent: "), None);
+    }
+
+    #[test]
+    fn pregame_chat_senders() {
+        assert_eq!(chat_sender("[MVP+] Notch: gl").as_deref(), Some("Notch"));
+        assert_eq!(chat_sender("jeb_: hi: there").as_deref(), Some("jeb_"));
+        assert_eq!(chat_sender("Party > [VIP] Bob: hi"), None);
+        assert_eq!(chat_sender("From [VIP] Bob: hi"), None);
+        assert_eq!(chat_sender("Bob has joined (3/8)!"), None);
+        assert_eq!(chat_sender("[VIP] Bob: a\nEve: b"), None);
     }
 
     #[test]
