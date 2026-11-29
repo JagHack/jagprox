@@ -313,7 +313,7 @@ fn stats_layout(
 }
 
 pub fn modes(ctx: &Ctx) -> CmdResult {
-    term::print_lines(&reports::statcheck_modes(), ctx.color);
+    term::print_lines(&reports::statcheck_modes(""), ctx.color);
     Ok(())
 }
 

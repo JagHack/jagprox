@@ -120,8 +120,11 @@ For a comprehensive guide on all features of the Jagprox Launcher, please refer 
 ### 3. In-Game Commands
 
 * `/sc <gamemode> <player>`
-  Check stats for a player.
+  Check stats for a player. Modes include whole games (`bedwars`, `duels`), Bed Wars modes (`bw1`–`bw4`, `bw4v4`, `rush2`, …), SkyWars `swsolo`/`swteams` and every Duels mode (`combo`, `bridge3`, `uhc2`, …). `/sc ?` lists them all; `/sc ? duels` filters.
   *Example:* `/sc bedwars Notch`
+
+* `/q <mode>`
+  Quick-queue a game. The same alias as `/sc` means the same mode (`/q bw1`, `/q combo`, `/q swsolo`). `/q ?` lists them; `/q ? duels` filters.
 
 * `/status <player>`
   Check if a player is online and what game they are playing.

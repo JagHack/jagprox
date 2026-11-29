@@ -177,10 +177,16 @@ pub async fn statcheck(
     })
 }
 
-/// `/sc ?`: every game and its aliases, grouped and sorted by display name.
-pub fn statcheck_modes() -> Vec<String> {
+/// `/sc ? [filter]`: every game and its aliases, grouped and sorted by display name.
+/// `filter` (e.g. "duels", "bed") keeps modes whose alias, name or game contains it.
+pub fn statcheck_modes(filter: &str) -> Vec<String> {
+    let filter = filter.to_lowercase();
     let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
     for (alias, game) in constants::GAME_MODES {
+        let text = format!("{alias} {} {}", game.display_name, game.api_name).to_lowercase();
+        if !text.contains(&filter) {
+            continue;
+        }
         match groups
             .iter_mut()
             .find(|(name, _)| *name == game.display_name)
@@ -200,6 +206,10 @@ pub fn statcheck_modes() -> Vec<String> {
             .iter()
             .map(|(name, aliases)| format!("§r  §d{name} §8- §f{}", aliases.join(", "))),
     );
+    if filter.is_empty() {
+        lines.push(" ".into());
+        lines.push("§r  §7Filter with §f/sc ? duels§7, §f/sc ? bed§7, ...".into());
+    }
     lines.push(String::new());
     lines.push(DIVIDER.into());
     lines
@@ -524,12 +534,19 @@ mod tests {
 
     #[test]
     fn statcheck_modes_groups_aliases() {
-        let lines = statcheck_modes();
+        let lines = statcheck_modes("");
         assert!(lines.contains(&"§r  §dBed Wars §8- §fbedwars, bw".to_string()));
         assert!(
             lines.iter().position(|l| l.contains("Arcade"))
                 < lines.iter().position(|l| l.contains("Wool Wars"))
         );
+    }
+
+    #[test]
+    fn statcheck_modes_filter() {
+        let lines = statcheck_modes("duels");
+        assert!(lines.iter().any(|l| l.contains("Bridge 3v3 §8- §fbridge3")));
+        assert!(!lines.iter().any(|l| l.contains("§dBed Wars §8")));
     }
 
     #[test]

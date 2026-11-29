@@ -51,7 +51,8 @@ pub fn find_closest_minecraft_color(r: u8, g: u8, b: u8) -> &'static str {
 pub struct GameInfo {
     pub api_name: &'static str,
     pub display_name: &'static str,
-    /// Duels sub-mode key prefix (`classic_duel`); empty for everything else.
+    /// Sub-mode stat key part: Duels `<prefix>_wins`, Bed Wars `<prefix>_wins_bedwars`,
+    /// SkyWars `wins_<prefix>`. Empty for a whole game.
     pub prefix: &'static str,
 }
 
@@ -63,12 +64,24 @@ const fn game(api_name: &'static str, display_name: &'static str) -> GameInfo {
     }
 }
 
-const fn duel(display_name: &'static str, prefix: &'static str) -> GameInfo {
+const fn sub(api_name: &'static str, display_name: &'static str, prefix: &'static str) -> GameInfo {
     GameInfo {
-        api_name: "Duels",
+        api_name,
         display_name,
         prefix,
     }
+}
+
+const fn duel(display_name: &'static str, prefix: &'static str) -> GameInfo {
+    sub("Duels", display_name, prefix)
+}
+
+const fn bw(display_name: &'static str, prefix: &'static str) -> GameInfo {
+    sub("Bedwars", display_name, prefix)
+}
+
+const fn sw(display_name: &'static str, prefix: &'static str) -> GameInfo {
+    sub("SkyWars", display_name, prefix)
 }
 
 pub mod duels {
@@ -87,12 +100,28 @@ pub mod duels {
     pub const BOXING: GameInfo = duel("Boxing Duels", "boxing_duel");
     pub const NDB: GameInfo = duel("NoDebuff Duels", "potion_duel");
     pub const BLITZ: GameInfo = duel("Blitz Duels", "blitz_duel");
-    pub const BWRUSH: GameInfo = duel("BedWars Rush", "bw_duel_rush");
-    pub const BWN: GameInfo = duel("BedWars (Normal)", "bw_duel_doubles");
-    pub const MEGAWALLS: GameInfo = duel("Mega Walls Duels", "mega_walls_duel");
+    pub const BWRUSH: GameInfo = duel("Bed Rush Duels", "bedwars_two_one_duels_rush");
+    pub const BWN: GameInfo = duel("Bed Wars Duels", "bedwars_two_one_duels");
+    pub const MEGAWALLS: GameInfo = duel("Mega Walls Duels", "mw_duel");
+    pub const MEGAWALLS2: GameInfo = duel("Mega Walls Doubles", "mw_doubles");
+    pub const MEGAWALLS4: GameInfo = duel("Mega Walls Teams", "mw_four");
     pub const QUAKE: GameInfo = duel("Quake Duels", "quake_duel");
-    pub const PARKOUR: GameInfo = duel("Parkour Duels", "parkour_duel");
+    pub const PARKOUR: GameInfo = duel("Parkour Duels", "parkour_eight");
     pub const BOW_SPLEEF: GameInfo = duel("Bow Spleef Duels", "bowspleef_duel");
+    pub const CLASSIC2: GameInfo = duel("Classic Doubles", "classic_doubles");
+    pub const OP2: GameInfo = duel("OP Doubles", "op_doubles");
+    pub const UHC2: GameInfo = duel("UHC Doubles", "uhc_doubles");
+    pub const UHC4: GameInfo = duel("UHC Teams", "uhc_four");
+    pub const UHC_MEETUP: GameInfo = duel("UHC Deathmatch", "uhc_meetup");
+    pub const SKYWARS2: GameInfo = duel("SkyWars Doubles", "sw_doubles");
+    pub const SKYWARS4: GameInfo = duel("SkyWars Teams", "sw_four");
+    pub const BRIDGE2: GameInfo = duel("Bridge Doubles", "bridge_doubles");
+    pub const BRIDGE3: GameInfo = duel("Bridge 3v3", "bridge_threes");
+    pub const BRIDGE4: GameInfo = duel("Bridge Teams", "bridge_four");
+    pub const BRIDGE2222: GameInfo = duel("Bridge 2v2v2v2", "bridge_2v2v2v2");
+    pub const BRIDGE3333: GameInfo = duel("Bridge 3v3v3v3", "bridge_3v3v3v3");
+    pub const BRIDGE_CTF: GameInfo = duel("Bridge CTF 3v3", "capture_threes");
+    pub const ARENA: GameInfo = duel("Duel Arena", "duel_arena");
 }
 
 /// User-facing game mode aliases (`/sc <mode>`), in the original order.
@@ -101,6 +130,39 @@ pub const GAME_MODES: &[(&str, GameInfo)] = &[
     ("arena", game("Arena", "Arena Brawl")),
     ("bedwars", game("Bedwars", "Bed Wars")),
     ("bw", game("Bedwars", "Bed Wars")),
+    ("bw1", bw("Bed Wars Solo", "eight_one")),
+    ("bwsolo", bw("Bed Wars Solo", "eight_one")),
+    ("bw2", bw("Bed Wars Doubles", "eight_two")),
+    ("bwdoubles", bw("Bed Wars Doubles", "eight_two")),
+    ("bw3", bw("Bed Wars 3v3v3v3", "four_three")),
+    ("bw3s", bw("Bed Wars 3v3v3v3", "four_three")),
+    ("bw4", bw("Bed Wars 4v4v4v4", "four_four")),
+    ("bw4s", bw("Bed Wars 4v4v4v4", "four_four")),
+    ("bw4v4", bw("Bed Wars 4v4", "two_four")),
+    ("rush1", bw("Rush Solo", "eight_one_rush")),
+    ("rush2", bw("Rush Doubles", "eight_two_rush")),
+    ("rush4", bw("Rush 4v4v4v4", "four_four_rush")),
+    ("ultimate1", bw("Ultimate Solo", "eight_one_ultimate")),
+    ("ultimate2", bw("Ultimate Doubles", "eight_two_ultimate")),
+    ("ultimate4", bw("Ultimate 4v4v4v4", "four_four_ultimate")),
+    ("lucky2", bw("Lucky Doubles", "eight_two_lucky")),
+    ("lucky4", bw("Lucky 4v4v4v4", "four_four_lucky")),
+    ("voidless2", bw("Voidless Doubles", "eight_two_voidless")),
+    ("voidless4", bw("Voidless 4v4v4v4", "four_four_voidless")),
+    ("armed2", bw("Armed Doubles", "eight_two_armed")),
+    ("armed4", bw("Armed 4v4v4v4", "four_four_armed")),
+    ("swap2", bw("Swappage Doubles", "eight_two_swap")),
+    ("swap4", bw("Swappage 4v4v4v4", "four_four_swap")),
+    (
+        "underworld2",
+        bw("Underworld Doubles", "eight_two_underworld"),
+    ),
+    (
+        "underworld4",
+        bw("Underworld 4v4v4v4", "four_four_underworld"),
+    ),
+    ("castle", bw("Bed Wars Castle", "castle")),
+    ("oneblock", bw("One Block", "eight_one_oneblock")),
     ("blitz", game("HungerGames", "Blitz SG")),
     ("sg", game("HungerGames", "Blitz SG")),
     ("buildbattle", game("BuildBattle", "Build Battle")),
@@ -124,6 +186,34 @@ pub const GAME_MODES: &[(&str, GameInfo)] = &[
     ("comboduels", duels::COMBO),
     ("op", duels::OP),
     ("opduels", duels::OP),
+    ("op2", duels::OP2),
+    ("classic2", duels::CLASSIC2),
+    ("uhc2", duels::UHC2),
+    ("uhc4", duels::UHC4),
+    ("uhcmeetup", duels::UHC_MEETUP),
+    ("swduels", duels::SKYWARS),
+    ("swduels2", duels::SKYWARS2),
+    ("swduels4", duels::SKYWARS4),
+    ("bridge2", duels::BRIDGE2),
+    ("bridge3", duels::BRIDGE3),
+    ("bridge4", duels::BRIDGE4),
+    ("bridge2222", duels::BRIDGE2222),
+    ("bridge3333", duels::BRIDGE3333),
+    ("bridgectf", duels::BRIDGE_CTF),
+    ("boxing", duels::BOXING),
+    ("ndb", duels::NDB),
+    ("nodebuff", duels::NDB),
+    ("blitzduels", duels::BLITZ),
+    ("mwduels", duels::MEGAWALLS),
+    ("mwduels2", duels::MEGAWALLS2),
+    ("mwduels4", duels::MEGAWALLS4),
+    ("quakeduels", duels::QUAKE),
+    ("spleef", duels::SPLEEF),
+    ("bowspleef", duels::BOW_SPLEEF),
+    ("parkour", duels::PARKOUR),
+    ("duelarena", duels::ARENA),
+    ("bwduel", duels::BWN),
+    ("bedrush", duels::BWRUSH),
     ("megawalls", game("Walls3", "Mega Walls")),
     ("mw", game("Walls3", "Mega Walls")),
     ("murder", game("MurderMystery", "Murder Mystery")),
@@ -135,6 +225,10 @@ pub const GAME_MODES: &[(&str, GameInfo)] = &[
     ("skyclash", game("SkyClash", "SkyClash")),
     ("skywars", game("SkyWars", "SkyWars")),
     ("sw", game("SkyWars", "SkyWars")),
+    ("swsolo", sw("SkyWars Solo", "solo")),
+    ("swsoloinsane", sw("SkyWars Solo", "solo")),
+    ("swteams", sw("SkyWars Teams", "team")),
+    ("swteamsinsane", sw("SkyWars Teams", "team")),
     ("smash", game("SuperSmash", "Smash Heroes")),
     ("speeduhc", game("SpeedUHC", "Speed UHC")),
     ("tnt", game("TNTGames", "TNT Games")),
@@ -153,8 +247,38 @@ pub fn game_mode(alias: &str) -> Option<&'static GameInfo> {
     GAME_MODES.iter().find(|(k, _)| *k == alias).map(|(_, g)| g)
 }
 
-/// `/q <alias>` shortcuts: (alias, display name, command).
+/// `/q <alias>` shortcuts: (alias, display name, command). An alias that is also a
+/// `/sc` mode names the same mode, so `/daily` can tell the sub-mode from a `/q`.
 pub const QUICK_QUEUE: &[(&str, &str, &str)] = &[
+    ("bw1", "Bed Wars Solo", "/play bedwars_eight_one"),
+    ("bwsolo", "Bed Wars Solo", "/play bedwars_eight_one"),
+    ("bw2", "Bed Wars Doubles", "/play bedwars_eight_two"),
+    ("bwdoubles", "Bed Wars Doubles", "/play bedwars_eight_two"),
+    ("bw3", "Bed Wars 3v3v3v3", "/play bedwars_four_three"),
+    ("bw3s", "Bed Wars 3v3v3v3", "/play bedwars_four_three"),
+    ("bw4", "Bed Wars 4v4v4v4", "/play bedwars_four_four"),
+    ("bw4s", "Bed Wars 4v4v4v4", "/play bedwars_four_four"),
+    ("bw4v4", "Bed Wars 4v4", "/play bedwars_two_four"),
+    ("rush1", "Rush Solo", "/play bedwars_eight_one_rush"),
+    ("rush2", "Rush Doubles", "/play bedwars_eight_two_rush"),
+    ("rush4", "Rush 4v4v4v4", "/play bedwars_four_four_rush"),
+    (
+        "ultimate1",
+        "Ultimate Solo",
+        "/play bedwars_eight_one_ultimate",
+    ),
+    (
+        "ultimate2",
+        "Ultimate Doubles",
+        "/play bedwars_eight_two_ultimate",
+    ),
+    (
+        "ultimate4",
+        "Ultimate 4v4v4v4",
+        "/play bedwars_four_four_ultimate",
+    ),
+    ("lucky2", "Lucky Doubles", "/play bedwars_eight_two_lucky"),
+    ("lucky4", "Lucky 4v4v4v4", "/play bedwars_four_four_lucky"),
     (
         "voidless2",
         "Voidless Doubles",
@@ -165,57 +289,64 @@ pub const QUICK_QUEUE: &[(&str, &str, &str)] = &[
         "Voidless 4v4v4v4",
         "/play bedwars_four_four_voidless",
     ),
-    ("blitz", "Blitz Solo", "/play blitz_solo_normal"),
-    ("blitzteams", "Blitz Teams", "/play blitz_teams_normal"),
+    ("armed2", "Armed Doubles", "/play bedwars_eight_two_armed"),
+    ("armed4", "Armed 4v4v4v4", "/play bedwars_four_four_armed"),
+    ("swap2", "Swappage Doubles", "/play bedwars_eight_two_swap"),
+    ("swap4", "Swappage 4v4v4v4", "/play bedwars_four_four_swap"),
     (
-        "buildbattlepro",
-        "Build Battle Pro",
-        "/play build_battle_solo_pro",
+        "underworld2",
+        "Underworld Doubles",
+        "/play bedwars_eight_two_underworld",
     ),
     (
-        "buildbattle",
-        "Build Battle Solo",
-        "/play build_battle_solo_normal",
+        "underworld4",
+        "Underworld 4v4v4v4",
+        "/play bedwars_four_four_underworld",
     ),
-    ("bb", "Build Battle Solo", "/play build_battle_solo_normal"),
+    ("castle", "Bed Wars Castle", "/play bedwars_castle"),
+    ("oneblock", "One Block", "/play bedwars_eight_one_oneblock"),
+    ("bwpractice", "Bed Wars Practice", "/play bedwars_practice"),
+    ("swsolo", "SkyWars Solo Normal", "/play solo_normal"),
+    ("swsoloinsane", "SkyWars Solo Insane", "/play solo_insane"),
+    ("swteams", "SkyWars Teams Normal", "/play teams_normal"),
     (
-        "buildbattlesolo114",
-        "Build Battle Solo (1.14+)",
-        "/play build_battle_solo_normal_latest",
+        "swteamsinsane",
+        "SkyWars Teams Insane",
+        "/play teams_insane",
+    ),
+    ("megasolo", "Mega SkyWars", "/play mega_normal"),
+    ("megadoubles", "Mega SkyWars Doubles", "/play mega_doubles"),
+    ("ranked", "Ranked SkyWars", "/play ranked_normal"),
+    (
+        "swlucky",
+        "SkyWars Lucky Block (Solo)",
+        "/play solo_insane_lucky",
+    ),
+    ("swrush", "SkyWars Rush (Solo)", "/play solo_insane_rush"),
+    (
+        "swtnt",
+        "SkyWars TNT Madness (Solo)",
+        "/play solo_insane_tnt_madness",
     ),
     (
-        "bb114",
-        "Build Battle Solo (1.14+)",
-        "/play build_battle_solo_normal_latest",
+        "slimesolo",
+        "SkyWars Slime (Solo)",
+        "/play solo_insane_slime",
     ),
     (
-        "buildbattleteams",
-        "Build Battle Teams",
-        "/play build_battle_teams_normal",
-    ),
-    (
-        "bbteams",
-        "Build Battle Teams",
-        "/play build_battle_teams_normal",
-    ),
-    ("cvc", "Cops and Crims", "/play mcgo"),
-    ("doubles", "OP Duels (2v2)", "/play duels_op_doubles"),
-    (
-        "infection",
-        "Murder Mystery Infection",
-        "/play murder_infection",
-    ),
-    ("hole", "Hole in the Wall", "/play arcade_hole_in_the_wall"),
-    ("hypixelsays", "Hypixel Says", "/play arcade_simon_says"),
-    (
-        "labblizzard",
-        "SkyWars Laboratory (Blizzard)",
-        "/play solo_insane_blizzard",
+        "slime2",
+        "SkyWars Slime (Teams)",
+        "/play teams_insane_slime",
     ),
     (
         "labhunters",
         "SkyWars Laboratory (Hunters vs. Beasts)",
         "/play solo_insane_hunters_vs_beasts",
+    ),
+    (
+        "labblizzard",
+        "SkyWars Laboratory (Blizzard)",
+        "/play solo_insane_blizzard",
     ),
     (
         "labkill",
@@ -227,73 +358,154 @@ pub const QUICK_QUEUE: &[(&str, &str, &str)] = &[
         "SkyWars Laboratory (Floor is Lava)",
         "/play solo_insane_floor_is_lava",
     ),
+    ("classic", "Classic Duels", "/play duels_classic_duel"),
+    ("classic2", "Classic Doubles", "/play duels_classic_doubles"),
+    ("bow", "Bow Duels", "/play duels_bow_duel"),
+    ("op", "OP Duels", "/play duels_op_duel"),
+    ("op2", "OP Doubles", "/play duels_op_doubles"),
+    ("uhc", "UHC Duels", "/play duels_uhc_duel"),
+    ("uhc2", "UHC Doubles", "/play duels_uhc_doubles"),
+    ("uhc4", "UHC Teams", "/play duels_uhc_four"),
+    ("uhcmeetup", "UHC Deathmatch", "/play duels_uhc_meetup"),
+    ("swduels", "SkyWars Duels", "/play duels_sw_duel"),
+    ("swduels2", "SkyWars Doubles", "/play duels_sw_doubles"),
+    ("swduels4", "SkyWars Teams (Duels)", "/play duels_sw_four"),
+    ("sumo", "Sumo Duels", "/play duels_sumo_duel"),
+    ("bridge", "Bridge Duels", "/play duels_bridge_duel"),
+    ("bridge2", "Bridge Doubles", "/play duels_bridge_doubles"),
+    ("bridge3", "Bridge 3v3", "/play duels_bridge_threes"),
+    ("bridge4", "Bridge Teams", "/play duels_bridge_four"),
+    ("bridge2222", "Bridge 2v2v2v2", "/play duels_bridge_2v2v2v2"),
+    ("bridge3333", "Bridge 3v3v3v3", "/play duels_bridge_3v3v3v3"),
+    ("bridgectf", "Bridge CTF 3v3", "/play duels_capture_threes"),
+    ("combo", "Combo Duels", "/play duels_combo_duel"),
+    ("boxing", "Boxing Duels", "/play duels_boxing_duel"),
+    ("ndb", "NoDebuff Duels", "/play duels_potion_duel"),
+    ("nodebuff", "NoDebuff Duels", "/play duels_potion_duel"),
+    ("blitzduels", "Blitz Duels", "/play duels_blitz_duel"),
+    ("mwduels", "Mega Walls Duels", "/play duels_mw_duel"),
+    ("mwduels2", "Mega Walls Doubles", "/play duels_mw_doubles"),
+    ("mwduels4", "Mega Walls Teams", "/play duels_mw_four"),
+    ("quakeduels", "Quake Duels", "/play duels_quake_duel"),
+    ("spleef", "Spleef Duels", "/play duels_spleef_duel"),
     (
-        "lucky2",
-        "Lucky Blocks Doubles",
-        "/play bedwars_eight_two_lucky",
+        "bowspleef",
+        "Bow Spleef Duels",
+        "/play duels_bowspleef_duel",
+    ),
+    ("parkour", "Parkour Duels", "/play duels_parkour_eight"),
+    ("duelarena", "Duel Arena", "/play duels_duel_arena"),
+    ("bwduel", "Bed Wars Duels", "/play bedwars_two_one_duels"),
+    (
+        "bedrush",
+        "Bed Rush Duels",
+        "/play bedwars_two_one_duels_rush",
+    ),
+    ("mm", "Murder Mystery Classic", "/play murder_classic"),
+    ("murder", "Murder Mystery Classic", "/play murder_classic"),
+    (
+        "mmdouble",
+        "Murder Mystery Double Up",
+        "/play murder_double_up",
     ),
     (
-        "lucky4",
-        "Lucky Blocks 4v4v4v4",
-        "/play bedwars_four_four_lucky",
+        "assassins",
+        "Murder Mystery Assassins",
+        "/play murder_assassins",
     ),
-    ("megadoubles", "Mega SkyWars Doubles", "/play mega_doubles"),
-    ("megawars", "Mega Walls", "/play mw_standard"),
-    ("megasolo", "Mega SkyWars Normal", "/play mega_normal"),
-    ("miniwalls", "Mini Walls", "/play arcade_mini_walls"),
-    ("parkour", "Hypixel Parkour", "/play duels_parkour_eight"),
+    (
+        "infection",
+        "Murder Mystery Infection",
+        "/play murder_infection",
+    ),
+    ("bb", "Build Battle Solo", "/play build_battle_solo_normal"),
+    (
+        "buildbattle",
+        "Build Battle Solo",
+        "/play build_battle_solo_normal",
+    ),
+    (
+        "bbteams",
+        "Build Battle Teams",
+        "/play build_battle_teams_normal",
+    ),
+    (
+        "buildbattleteams",
+        "Build Battle Teams",
+        "/play build_battle_teams_normal",
+    ),
+    ("bbpro", "Build Battle Pro", "/play build_battle_solo_pro"),
+    (
+        "buildbattlepro",
+        "Build Battle Pro",
+        "/play build_battle_solo_pro",
+    ),
+    (
+        "bb114",
+        "Build Battle Solo (1.14+)",
+        "/play build_battle_solo_normal_latest",
+    ),
+    (
+        "buildbattlesolo114",
+        "Build Battle Solo (1.14+)",
+        "/play build_battle_solo_normal_latest",
+    ),
+    (
+        "gtb",
+        "Guess The Build",
+        "/play build_battle_guess_the_build",
+    ),
+    (
+        "speedbuilders",
+        "Speed Builders",
+        "/play build_battle_speed_builders",
+    ),
+    ("blitz", "Blitz Solo", "/play blitz_solo_normal"),
+    ("blitzteams", "Blitz Teams", "/play blitz_teams_normal"),
+    ("mw", "Mega Walls", "/play mw_standard"),
+    ("wool", "Wool Wars", "/play wool_wool_wars_two_four"),
+    ("woolwars", "Wool Wars", "/play wool_wool_wars_two_four"),
+    ("sheepwars", "Sheep Wars", "/play wool_sheep_wars_two_six"),
+    (
+        "ctw",
+        "Capture the Wool",
+        "/play wool_capture_the_wool_two_twenty",
+    ),
+    ("tnt", "TNT Run", "/play tnt_tntrun"),
+    ("tntrun", "TNT Run", "/play tnt_tntrun"),
+    ("pvprun", "PVP Run", "/play tnt_pvprun"),
+    ("tntag", "TNT Tag", "/play tnt_tntag"),
+    ("tntwizards", "TNT Wizards", "/play tnt_capture"),
+    ("tntbowspleef", "TNT Bow Spleef", "/play tnt_bowspleef"),
+    ("quake", "Quakecraft (Solo)", "/play quake_solo"),
+    ("quakesolo", "Quakecraft (Solo)", "/play quake_solo"),
+    ("quaketeams", "Quakecraft (Teams)", "/play quake_teams"),
+    ("cvc", "Cops and Crims", "/play mcgo"),
     ("pit", "The Pit", "/play pit"),
+    ("tkr", "Turbo Kart Racers", "/play tkr"),
+    ("vampirez", "VampireZ", "/play vampirez"),
+    ("walls", "The Walls", "/play walls"),
+    ("uhcevents", "UHC Events Mode", "/play uhc_events"),
+    ("skyblock", "SkyBlock", "/play sb"),
+    ("hole", "Hole in the Wall", "/play arcade_hole_in_the_wall"),
+    ("hypixelsays", "Hypixel Says", "/play arcade_simon_says"),
+    ("miniwalls", "Mini Walls", "/play arcade_mini_walls"),
     ("pixelparty", "Pixel Party", "/play arcade_pixel_party"),
     (
         "pixelpainters",
         "Pixel Painters",
         "/play arcade_pixel_painters",
     ),
+    ("throwout", "Throw Out", "/play arcade_throw_out"),
     (
-        "protosheep",
-        "Sheep Wars",
-        "/play prototype_sheepwars_two_six",
-    ),
-    ("quakesolo", "Quakecraft (Solo)", "/play quake_solo"),
-    ("quaketeams", "Quakecraft (Teams)", "/play quake_teams"),
-    ("ranked", "Ranked SkyWars", "/play ranked_normal"),
-    ("rush2", "Rush Doubles", "/play bedwars_eight_two_rush"),
-    ("rush4", "Rush 4v4v4v4", "/play bedwars_four_four_rush"),
-    ("scuba", "Scuba Simulator", "/play arcade_scuba_simulator"),
-    ("santa", "Santa Simulator", "/play arcade_santa_simulator"),
-    ("santasays", "Santa Says", "/play arcade_santa_says"),
-    ("sheepwars", "Sheep Wars", "/play wool_sheep_wars_two_six"),
-    ("skyblock", "SkyBlock", "/play sb"),
-    ("slime2", "Teams Slime", "/play teams_insane_slime"),
-    ("slimesolo", "Solo Slime", "/play solo_insane_slime"),
-    ("sumo", "Sumo Duels", "/play duels_sumo_duel"),
-    ("sw1", "SkyWars Duels (1v1)", "/play duels_sw_duel"),
-    ("sw2", "SkyWars Duels (2v2)", "/play duels_sw_doubles"),
-    ("tnt", "TNT Run", "/play tnt_tntrun"),
-    ("tntag", "TNT Tag", "/play tnt_tntag"),
-    ("tntwizards", "TNT Wizards", "/play tnt_capture"),
-    ("tkr", "Turbo Kart Racers", "/play tkr"),
-    (
-        "towerwars2",
-        "Tower Wars (Doubles)",
-        "/play prototype_towerwars_team_of_two",
+        "hideprop",
+        "Hide and Seek (Prop Hunt)",
+        "/play arcade_hide_and_seek_prop_hunt",
     ),
     (
-        "towerwars1",
-        "Tower Wars (Solo)",
-        "/play prototype_towerwars_solo",
-    ),
-    ("uhc1", "UHC Duels (1v1)", "/play duels_uhc_duel"),
-    ("uhc2", "UHC Duels (2v2)", "/play duels_uhc_doubles"),
-    ("uhc4", "UHC Duels (4v4)", "/play duels_uhc_four"),
-    ("uhcmeetup", "UHC Deathmatch", "/play duels_uhc_meetup"),
-    ("uhcevents", "UHC Events Mode", "/play uhc_events"),
-    ("vampirez", "VampireZ", "/play vampirez"),
-    ("bw4s", "Bedwars 4v4v4v4", "/play bedwars_four_four"),
-    (
-        "zombiesp",
-        "Zombies (Prison)",
-        "/play arcade_zombies_prison",
+        "hideparty",
+        "Hide and Seek (Party Pooper)",
+        "/play arcade_hide_and_seek_party_pooper",
     ),
     (
         "zombiesd",
@@ -310,37 +522,19 @@ pub const QUICK_QUEUE: &[(&str, &str, &str)] = &[
         "Zombies (Alien Arcadium)",
         "/play arcade_zombies_alien_arcadium",
     ),
-    ("throwout", "Throw Out", "/play arcade_throw_out"),
-    ("walls", "The Walls", "/play walls"),
     (
-        "hideprop",
-        "Hide and Seek (Prop Hunt)",
-        "/play arcade_hide_and_seek_prop_hunt",
+        "zombiesp",
+        "Zombies (Prison)",
+        "/play arcade_zombies_prison",
     ),
-    (
-        "hideparty",
-        "Hide and Seek (Party Pooper)",
-        "/play arcade_hide_and_seek_party_pooper",
-    ),
+    ("scuba", "Scuba Simulator", "/play arcade_scuba_simulator"),
     (
         "halloween",
         "Halloween Simulator",
         "/play arcade_halloween_simulator",
     ),
-    ("classic", "Classic Duels", "/play duels_classic_duel"),
-    ("op1", "OP Duels (1v1)", "/play duels_op_duel"),
-    ("combo", "Combo Duels", "/play duels_combo_duel"),
-    ("boxing", "Boxing Duels", "/play duels_boxing_duel"),
-    ("ndb", "NoDebuff Duels", "/play duels_potion_duel"),
-    ("bridge", "Bridge Duels (1v1)", "/play duels_bridge_duel"),
-    ("bowduel", "Bow Duels", "/play duels_bow_duel"),
-    ("spleefduel", "Spleef Duels", "/play duels_spleef_duel"),
-    (
-        "megawallsduel",
-        "Mega Walls Duels",
-        "/play duels_mega_walls_duel",
-    ),
-    ("quakeduel", "Quake Duels", "/play duels_quake_duel"),
+    ("santa", "Santa Simulator", "/play arcade_santa_simulator"),
+    ("santasays", "Santa Says", "/play arcade_santa_says"),
 ];
 
 /// A Duels title tier: wins needed for division I, number of divisions, wins per division.
@@ -492,8 +686,8 @@ pub const DUELS_PLAYER_COUNTS: &[(&str, &str)] = &[
 
 /// Duels sub-mode display names to their stat key prefix (`/spread`, `/jtitles`).
 pub const DUELS_STATS: &[(&str, &str)] = &[
-    ("Bed Wars Duel", "bw_duel_doubles"),
-    ("Bed Rush Duel", "bw_duel_rush"),
+    ("Bed Wars Duel", "bedwars_two_one_duels"),
+    ("Bed Rush Duel", "bedwars_two_one_duels_rush"),
     ("Blitz Duel", "blitz_duel"),
     ("Bow Duel", "bow_duel"),
     ("Bow Spleef Duel", "bowspleef_duel"),
@@ -501,7 +695,7 @@ pub const DUELS_STATS: &[(&str, &str)] = &[
     ("Bridge Duel", "bridge_duel"),
     ("Classic Duel", "classic_duel"),
     ("Combo Duel", "combo_duel"),
-    ("Mega Walls Duel", "mega_walls_duel"),
+    ("Mega Walls Duel", "mw_duel"),
     ("NoDebuff Duel", "potion_duel"),
     ("OP Duel", "op_duel"),
     ("Quake Duel", "quake_duel"),
@@ -510,7 +704,7 @@ pub const DUELS_STATS: &[(&str, &str)] = &[
     ("Sumo Duel", "sumo_duel"),
     ("UHC Duel", "uhc_duel"),
     ("Bridge Doubles", "bridge_doubles"),
-    ("Bridge 3v3", "bridge_3v3"),
+    ("Bridge 3v3", "bridge_threes"),
     ("Bridge Teams", "bridge_four"),
     ("Classic Doubles", "classic_doubles"),
     ("OP Doubles", "op_doubles"),
@@ -519,6 +713,12 @@ pub const DUELS_STATS: &[(&str, &str)] = &[
     ("Duel Arena", "duel_arena"),
     ("Parkour Duels", "parkour_eight"),
     ("UHC Deathmatch", "uhc_meetup"),
+    ("Bridge 2v2v2v2", "bridge_2v2v2v2"),
+    ("Bridge 3v3v3v3", "bridge_3v3v3v3"),
+    ("Bridge CTF 3v3", "capture_threes"),
+    ("Mega Walls Doubles", "mw_doubles"),
+    ("Mega Walls Teams", "mw_four"),
+    ("SkyWars Teams", "sw_four"),
 ];
 
 /// Duels title for `wins` in one mode: `(tier, roman division)`, or `None` below 50 wins.
@@ -540,12 +740,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn table_sizes_match_the_js_original() {
-        assert_eq!(GAME_MODES.len(), 49);
-        assert_eq!(QUICK_QUEUE.len(), 78);
-        assert_eq!(DUELS_DIVISIONS.len(), 11);
-        assert_eq!(DUELS_PLAYER_COUNTS.len(), 50);
-        assert_eq!(DUELS_STATS.len(), 27);
+    fn aliases_are_unique() {
+        let mut seen = std::collections::HashSet::new();
+        assert!(GAME_MODES.iter().all(|(a, _)| seen.insert(*a)));
+        let mut seen = std::collections::HashSet::new();
+        assert!(QUICK_QUEUE.iter().all(|(a, _, _)| seen.insert(*a)));
+    }
+
+    #[test]
+    fn q_and_sc_aliases_name_the_same_sub_mode() {
+        for (alias, _, command) in QUICK_QUEUE {
+            let Some(game) = game_mode(alias).filter(|g| !g.prefix.is_empty()) else {
+                continue;
+            };
+            let id = command.trim_start_matches("/play ");
+            let ok = match game.api_name {
+                "Duels" => id.trim_start_matches("duels_") == game.prefix,
+                "Bedwars" => id == format!("bedwars_{}", game.prefix),
+                _ => id.contains(game.prefix),
+            };
+            assert!(
+                ok,
+                "/q {alias} ({command}) is not /sc {alias} ({})",
+                game.prefix
+            );
+        }
     }
 
     #[test]

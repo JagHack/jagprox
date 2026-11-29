@@ -65,26 +65,43 @@ pub fn get_mode_stats(player: Option<&Value>, game: &GameInfo) -> ModeStats {
 
     match game.api_name {
         "Bedwars" => {
-            s.wins = get("wins_bedwars");
-            s.losses = get("losses_bedwars");
-            s.kills = get("kills_bedwars");
-            s.deaths = get("deaths_bedwars");
-            s.final_kills = get("final_kills_bedwars");
-            s.final_deaths = get("final_deaths_bedwars");
-            s.beds_broken = get("beds_broken_bedwars");
-            s.beds_lost = get("beds_lost_bedwars");
-            s.winstreak = get("winstreak");
-            s.best_winstreak = get("winstreak_best");
+            // Sub-modes: `eight_one_wins_bedwars`, `eight_one_winstreak`.
+            let mode = |stat: &str| {
+                if game.prefix.is_empty() {
+                    stat.to_string()
+                } else {
+                    format!("{}_{stat}", game.prefix)
+                }
+            };
+            let get = |stat: &str| get(&mode(&format!("{stat}_bedwars")));
+            s.wins = get("wins");
+            s.losses = get("losses");
+            s.kills = get("kills");
+            s.deaths = get("deaths");
+            s.final_kills = get("final_kills");
+            s.final_deaths = get("final_deaths");
+            s.beds_broken = get("beds_broken");
+            s.beds_lost = get("beds_lost");
+            s.winstreak = field(d, &mode("winstreak"));
+            s.best_winstreak = field(d, "winstreak_best");
             let level = field(a, "bedwars_level");
             s.level = Some(level);
             s.level_text = Some(format!("{}✫", to_locale_plain(level)));
         }
         "SkyWars" => {
-            s.wins = get("wins");
-            s.losses = get("losses");
-            s.kills = get("kills");
-            s.deaths = get("deaths");
-            s.winstreak = get("winstreak");
+            // Sub-modes: `wins_solo`, `kills_team`.
+            let mode = |stat: &str| {
+                if game.prefix.is_empty() {
+                    stat.to_string()
+                } else {
+                    format!("{stat}_{}", game.prefix)
+                }
+            };
+            s.wins = get(&mode("wins"));
+            s.losses = get(&mode("losses"));
+            s.kills = get(&mode("kills"));
+            s.deaths = get(&mode("deaths"));
+            s.winstreak = get(&mode("winstreak"));
             s.best_winstreak = get("winstreak_best");
             let text = d
                 .and_then(|d| d.get("levelFormatted"))
@@ -118,9 +135,9 @@ pub fn get_mode_stats(player: Option<&Value>, game: &GameInfo) -> ModeStats {
                     first_nonzero(&[get("best_winstreak"), field(a, "duels_duels_win_streak")]);
             } else {
                 // Current streak keys are missing when the streak is 0.
-                s.winstreak = get(&format!("current_{prefix}_winstreak"));
+                s.winstreak = get(&format!("current_winstreak_mode_{prefix}"));
                 s.best_winstreak = first_nonzero(&[
-                    get(&format!("best_{prefix}_winstreak")),
+                    get(&format!("best_winstreak_mode_{prefix}")),
                     field(a, &format!("duels_{prefix}_winstreak")),
                 ]);
             }
@@ -381,7 +398,7 @@ mod tests {
             "stats": {
                 "Bedwars": { "wins_bedwars": 10, "losses_bedwars": 5, "final_kills_bedwars": 30,
                              "final_deaths_bedwars": 10, "winstreak": 3, "winstreak_best": 2 },
-                "Duels": { "classic_duel_wins": 8, "classic_duel_losses": 2, "current_classic_duel_winstreak": 4 }
+                "Duels": { "classic_duel_wins": 8, "classic_duel_losses": 2, "current_winstreak_mode_classic_duel": 4 }
             }
         })
     }
@@ -406,6 +423,24 @@ mod tests {
         let s = get_mode_stats(Some(&p), game_mode("classic").unwrap());
         assert_eq!(s.wins, 8.0);
         assert_eq!(s.winstreak, 4.0);
+    }
+
+    #[test]
+    fn reads_bedwars_and_skywars_sub_modes() {
+        let p = serde_json::json!({ "stats": {
+            "Bedwars": { "eight_one_final_kills_bedwars": 6, "eight_one_winstreak": 2,
+                         "final_kills_bedwars": 50, "winstreak_best": 9 },
+            "SkyWars": { "wins_solo": 3, "wins": 10 },
+        }});
+        let s = get_mode_stats(Some(&p), game_mode("bw1").unwrap());
+        assert_eq!(
+            (s.final_kills, s.winstreak, s.best_winstreak),
+            (6.0, 2.0, 9.0)
+        );
+        assert_eq!(
+            get_mode_stats(Some(&p), game_mode("swsolo").unwrap()).wins,
+            3.0
+        );
     }
 
     #[test]

@@ -281,7 +281,7 @@ async fn modules_react_like_on_hypixel() {
         "FOOTER".to_string(),
         "FOOTER".to_string(),
         "CHAT §8[§5jag§dprox§8] §r§dAuto-checking §f2 §dplayers for §5Bed Wars§d...".to_string(),
-        "CHAT §8[§5jag§dprox§8] §r§eJoining Bedwars 4v4v4v4...".to_string(),
+        "CHAT §8[§5jag§dprox§8] §r§eJoining Bed Wars 4v4v4v4...".to_string(),
         "CHAT §8[§5jag§dprox§8] §r§dRe-queuing §8» §f/play bedwars_four_four".to_string(),
         "CHAT §8[§5jag§dprox§8] §r§5§m---".to_string(),
     ];

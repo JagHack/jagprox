@@ -293,7 +293,7 @@ fn kick(s: &Session, reason: &str) {
 async fn statcheck(s: &Session, args: Vec<String>) -> Result<(), String> {
     let mode = args.first().cloned().unwrap_or_default();
     if mode == "?" {
-        show_lines(s, &reports::statcheck_modes());
+        show_lines(s, &reports::statcheck_modes(&args[1..].join(" ")));
         return Ok(());
     }
     let username = args.get(1..).map(|a| a.join(" ")).unwrap_or_default();
@@ -346,21 +346,17 @@ pub(super) async fn snapshot_own_stats(s: Session) {
     }
 }
 
-/// The mode of the last game: the sidebar names the game; for Duels the last
-/// `/play duels_<mode>` names the sub-mode, when it is one `/daily` knows.
+/// The mode of the last game: the sidebar names the game, and the last `/play`, when
+/// it is a `/q` mode of that game, names the sub-mode (Bed Wars Solo, Combo Duels).
 fn last_mode(s: &Session) -> Option<&'static constants::GameInfo> {
     let st = s.state();
     let current = constants::game_mode(st.queue.current_game_key.as_deref()?)?;
-    let played = st.last_play_command.as_deref().map(str::to_lowercase);
-    let sub = played
-        .as_deref()
-        .and_then(|c| c.strip_prefix("/play duels_"))
-        .and_then(|p| {
-            constants::GAME_MODES
-                .iter()
-                .map(|(_, g)| g)
-                .find(|g| g.api_name == current.api_name && !g.prefix.is_empty() && g.prefix == p)
-        });
+    let played = st.last_play_command.as_deref().unwrap_or("").to_lowercase();
+    let sub = QUICK_QUEUE
+        .iter()
+        .filter(|(_, _, command)| *command == played)
+        .find_map(|(alias, _, _)| constants::game_mode(alias))
+        .filter(|g| g.api_name == current.api_name);
     Some(sub.unwrap_or(current))
 }
 
@@ -574,9 +570,27 @@ fn quick_queue(s: &Session, args: &[String]) {
         return;
     };
     if mode == "?" {
+        // `/q ? duels`: alias, name or /play id contains the filter.
+        let filter = args[1..].join(" ").to_lowercase();
+        let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
+        for (alias, name, command) in QUICK_QUEUE {
+            if !format!("{alias} {name} {command}")
+                .to_lowercase()
+                .contains(&filter)
+            {
+                continue;
+            }
+            match groups.iter_mut().find(|(n, _)| n == name) {
+                Some((_, aliases)) => aliases.push(alias),
+                None => groups.push((name, vec![alias])),
+            }
+        }
         let mut message = format!("{DIVIDER}\n§r  §5§lAvailable Quick Queue Commands (/q)\n \n");
-        for (alias, name, _) in QUICK_QUEUE {
-            message.push_str(&format!("§r  §d{alias} §8- §f{name}\n"));
+        for (name, aliases) in groups {
+            message.push_str(&format!("§r  §d{} §8- §f{name}\n", aliases.join(", ")));
+        }
+        if filter.is_empty() {
+            message.push_str("§r  §7Filter with §f/q ? duels§7, §f/q ? bedwars§7, ...\n");
         }
         message.push_str(&format!("\n{DIVIDER}"));
         s.chat(&message);
