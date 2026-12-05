@@ -152,6 +152,12 @@ pub fn on_server_packet(s: &Session, packet: &mut ServerPacket) -> bool {
             p.data = vanilla_brand();
             changed = true;
         }
+        // Clients (Lunar, Feather…) detect Hypixel through this Mod API hello and
+        // turn off Freelook; an unknown channel is silently ignored instead.
+        ServerPacket::Plugin(p) if p.channel == "hypixel:hello" => {
+            p.channel = "jagprox:hello".into();
+            changed = true;
+        }
         _ => {}
     }
     changed
