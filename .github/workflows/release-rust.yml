@@ -107,6 +107,14 @@ jobs:
           cargo build --release --locked -p jagprox-gui -p jagprox-cli
           mkdir -p crates/jagprox-gui/binaries
           cp target/release/jagprox crates/jagprox-gui/binaries/jagprox-${{ matrix.triple }}
+      # cargo-packager saves AppRun as 0764 (0744 after umask), which appimagetool now
+      # rejects; it skips files already cached, so fetch the same AppRun as 0755 first.
+      - name: Pre-fetch AppRun with a+x
+        run: |
+          dir="$HOME/.cache/.cargo-packager/AppImage"
+          mkdir -p "$dir"
+          curl -fsSL -o "$dir/AppRun-${{ matrix.arch }}" "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-${{ matrix.arch }}"
+          chmod 755 "$dir/AppRun-${{ matrix.arch }}"
       - name: Build the .deb and AppImage
         run: cargo packager -p jagprox-gui --formats deb --formats appimage --out-dir "$PWD/dist-pkg"
       - name: Build the .rpm
