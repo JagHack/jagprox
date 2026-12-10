@@ -5,6 +5,7 @@ pub mod broadcast;
 mod commands;
 mod lookups;
 pub mod modules;
+mod replay;
 mod server;
 mod session;
 mod settings_menu;

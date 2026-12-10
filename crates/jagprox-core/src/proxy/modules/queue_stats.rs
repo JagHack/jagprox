@@ -104,14 +104,17 @@ fn reset_for_new_game(st: &mut State, s: &Session, key: &str) {
 pub fn handle(st: &mut State, s: &Session, packet: &mut ServerPacket) -> bool {
     match packet {
         ServerPacket::Kick(_) => {
+            crate::proxy::replay::stop(s);
             st.queue.current_game_key = None;
             st.queue.has_triggered = false;
             st.queue.awaiting_teleport = false;
             st.queue.who = None;
             st.queue.pregame = None;
         }
-        // A server switch: the map belongs to the server just left.
+        // A server switch: the map belongs to the server just left, and the
+        // recorded game is over.
         ServerPacket::JoinGame(_) | ServerPacket::Respawn(_) => {
+            crate::proxy::replay::stop(s);
             st.queue.current_map = None;
             st.queue.pregame = None;
         }
@@ -187,7 +190,7 @@ fn after_line_start(clean: &str, needle: &str) -> Option<usize> {
 }
 
 /// JS `/You are currently playing on (?:map: )?(.+)/`.
-fn map_name(clean: &str) -> Option<String> {
+pub(crate) fn map_name(clean: &str) -> Option<String> {
     let start = after_line_start(clean, "You are currently playing on ")?;
     let rest = &clean[start..];
     let rest = rest
@@ -217,6 +220,7 @@ fn handle_chat(st: &mut State, s: &Session, clean: &str) {
     }
 
     if let Some(name) = opponent(clean) {
+        start_recording(st, s);
         let game = st.queue.current_game_key.clone();
         debug(format!(
             "Opponent line: \"{clean}\" -> \"{name}\" (game \"{game:?}\")"
@@ -264,6 +268,14 @@ fn handle_chat(st: &mut State, s: &Session, clean: &str) {
 
     pregame_chat(st, s, clean);
 
+    // Only Hypixel's own line: player chat ("Bob: Protect your bed…") starts with a name.
+    if GAME_START_MESSAGES
+        .iter()
+        .any(|m| after_line_start(clean, m).is_some())
+    {
+        start_recording(st, s);
+    }
+
     if !st.queue.has_triggered
         && let Some(key) = st.queue.current_game_key.clone()
         && GAME_START_MESSAGES.iter().any(|m| clean.contains(m))
@@ -282,6 +294,20 @@ fn handle_chat(st: &mut State, s: &Session, clean: &str) {
             log("Game start detected. Sending /wtfmap to capture map name.");
         });
     }
+}
+
+/// The game just started: record it, if Record Games is on.
+fn start_recording(st: &State, s: &Session) {
+    let Some(key) = st.queue.current_game_key.as_deref() else {
+        return;
+    };
+    let game = game_mode(key).map_or(key, |g| g.display_name);
+    let mode = st
+        .last_play_command
+        .as_deref()
+        .and_then(|c| c.strip_prefix("/play "))
+        .unwrap_or(key);
+    crate::proxy::replay::start(s, game, mode);
 }
 
 /// Bed Wars pre-game lobby: the first time someone chats, show their `/sc bw`.

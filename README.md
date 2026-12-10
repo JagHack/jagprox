@@ -156,7 +156,16 @@ For a comprehensive guide on all features of the Jagprox Launcher, please refer 
   Displays the list of available custom commands.
 
 * `/jsettings` (or `/jagprox settings`)
-  Opens a settings menu: left-click a setting to step it forward, right-click to step back, shift-click to reset it. The name tag lets you type your own Auto GG message in chat.
+  Opens a settings menu: left-click a setting to step it forward, right-click to step back, shift-click to reset it. The bottom row opens pages for your aliases, nicknames, alerts, super friends, player notes and watch list (click an entry to use it, shift-click to remove it, the emerald to add one). Also there: auto requeue, auto dodge (Bed Wars prequeue, by FKDR or stars), clickable names in chat and Record Games. The name tag lets you type your own Auto GG message in chat.
+
+* `/note <player> [text] | remove <player> | list`
+  Private notes about players. They show up when that player is in your lobby, in game stats, and when you click their name.
+
+* `/replay [id]`
+  Watch a recorded game: reconnect and you float around it, with `/pause`, `/skip 30`, `/back 10`, `/speed 2`, `/tp`, `/restart` and `/leave` (or the clickable controls). Turn on **Record Games** in `/jsettings` to record yours; they're uploaded, kept for 30 days and searchable at [jagprox.jaghack.com/replays](https://jagprox.jaghack.com/replays).
+
+* `/bc allow|disallow <player>`, `/bc list`, `/bc chat <message>`
+  Your watch list (people who may always watch your broadcast, no prompt), and talking to your spectators. A watch request also has an **[Always allow]** button.
 
 * `/alias <add|remove|list> [args]`
   Your own command shortcuts, saved to `aliases.json`. Words after an alias are passed on.

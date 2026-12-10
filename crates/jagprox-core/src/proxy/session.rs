@@ -128,6 +128,11 @@ impl Session {
         tasks.push(handle);
     }
 
+    /// A sender to the player's client that doesn't keep the session alive.
+    pub fn client_sender(&self) -> mpsc::Sender<Out> {
+        self.inner.to_client.clone()
+    }
+
     pub fn send_to_client(&self, payload: Vec<u8>) {
         let _ = self.inner.to_client.try_send(Out::Packet(payload));
     }
@@ -309,6 +314,8 @@ pub(super) async fn run(
     // Session over: stop its timers, reset the modules, and let the writers send
     // what's queued (e.g. a kick) before both sockets close.
     proxy.set_current(None);
+    // Finish and upload a game still being recorded.
+    session.feed().drop_all(super::broadcast::Sub::Recorder);
     if let Some(b) = session.broadcast() {
         b.close();
     }

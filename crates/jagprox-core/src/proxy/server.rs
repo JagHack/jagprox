@@ -70,6 +70,8 @@ pub struct Proxy {
     /// When set, the next client login spectates this broadcaster instead of
     /// connecting to Hypixel (`/watch <name>`).
     spectate: Mutex<Option<String>>,
+    /// When set, the next client login watches this replay (one-shot, like spectate).
+    replay: Mutex<Option<String>>,
 }
 
 impl Proxy {
@@ -118,6 +120,7 @@ impl Proxy {
             current,
             connections: Mutex::new(Vec::new()),
             spectate: Mutex::new(None),
+            replay: Mutex::new(None),
         }))
     }
 
@@ -134,6 +137,11 @@ impl Proxy {
     /// Sets (or clears) spectate mode for the next login.
     pub fn set_spectate(&self, target: Option<String>) {
         *self.spectate.lock().unwrap_or_else(|e| e.into_inner()) = target;
+    }
+
+    /// Makes the next login watch a replay (`/replay <id>`).
+    pub fn set_replay(&self, id: Option<String>) {
+        *self.replay.lock().unwrap_or_else(|e| e.into_inner()) = id;
     }
 
     /// The broadcasting rendezvous server (config `compass:`, else the default).
@@ -332,6 +340,12 @@ impl Proxy {
             let client_uuid = uuid_string(uuid);
             let addr = self.compass_addr();
             return super::broadcast::spectator::run(client, name, client_uuid, target, addr).await;
+        }
+
+        // Replay mode: this proxy plays a recorded game back to the client.
+        let replay = self.replay.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(id) = replay {
+            return super::replay::play(client, name, uuid_string(uuid), id).await;
         }
 
         // 2. The Microsoft account for the Hypixel side.

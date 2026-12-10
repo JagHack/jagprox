@@ -170,6 +170,10 @@ pub fn handle(s: &Session, message: &str) -> bool {
             watch_command(s, args);
             true
         }
+        "replay" | "replays" => {
+            replay_command(s, args);
+            true
+        }
         "unwatch" | "stopwatching" => {
             unwatch_command(s);
             true
@@ -348,6 +352,45 @@ fn watch_command(s: &Session, args: Vec<String>) {
         s,
         &format!(
             "§aConnecting you to §f{target}§a's broadcast…\n\n§7Reconnect to JagProx to start watching.\n§7The reconnect after that returns you to Hypixel."
+        ),
+    );
+}
+
+/// `/replay <id>`: reconnect into a recorded game. Without an id: where to find them.
+fn replay_command(s: &Session, args: Vec<String>) {
+    let Some(id) = args.first() else {
+        let recording = if s.proxy().config().flag("record_games", false) {
+            "§aon"
+        } else {
+            "§coff §7(turn it on in /jsettings)"
+        };
+        s.chat_at(
+            &json!({
+                "text": format!("{}§7Recording your games is {recording}§7. Find replays at ", super::CHAT_PREFIX),
+                "extra": [{
+                    "text": "§d§njagprox.jaghack.com/replays",
+                    "clickEvent": { "action": "open_url", "value": super::replay::WEBSITE },
+                }],
+            })
+            .to_string(),
+            0,
+        );
+        s.chat("§7Watch one with §f/replay <id>§7.");
+        return;
+    };
+    if !(4..=16).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        s.chat("§cThat isn't a replay id.");
+        return;
+    }
+    if let Some(b) = s.broadcast() {
+        b.close();
+        s.set_broadcast(None);
+    }
+    s.proxy().set_replay(Some(id.clone()));
+    kick(
+        s,
+        &format!(
+            "§aLoading replay §f{id}§a…\n\n§7Reconnect to JagProx to start watching.\n§7The reconnect after that returns you to Hypixel."
         ),
     );
 }
@@ -932,6 +975,10 @@ fn help(s: &Session) {
         (
             "/note <player> [text]|remove|list".into(),
             "Private notes about players, shown when they're in your lobby.",
+        ),
+        (
+            "/replay [id]".into(),
+            "Watches a recorded game (turn on Record Games in /jsettings).",
         ),
         (
             "/jsettings".into(),

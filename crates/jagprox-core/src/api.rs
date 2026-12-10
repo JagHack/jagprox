@@ -139,6 +139,39 @@ impl Backend {
         parse_response(response).await
     }
 
+    /// Uploads a finished game recording (see `proxy::replay`); returns its id.
+    pub async fn upload_replay(&self, file: Vec<u8>) -> ApiResult<String> {
+        let response = client()
+            .post(format!("{}/replays", self.base_url))
+            .bearer_auth(self.auth()?)
+            .header("Content-Type", "application/octet-stream")
+            .timeout(std::time::Duration::from_secs(180))
+            .body(file)
+            .send()
+            .await?;
+        let body = parse_response(response).await?;
+        body.get("id")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(|| ApiError::Status(200, Some("the server sent no replay id".into())))
+    }
+
+    /// Downloads a replay; anyone can watch one, so no login is needed.
+    pub async fn download_replay(id: &str) -> ApiResult<Vec<u8>> {
+        let response = client()
+            .get(format!("{API_BASE_URL}/replays/{id}/file"))
+            .timeout(std::time::Duration::from_secs(180))
+            .send()
+            .await?;
+        if !response.status().is_success() {
+            return Err(parse_response(response)
+                .await
+                .err()
+                .unwrap_or(ApiError::Status(404, None)));
+        }
+        Ok(response.bytes().await?.to_vec())
+    }
+
     /// The Hypixel API key stored for this account, `None` if none is set (404).
     pub async fn get_api_key(&self) -> ApiResult<Option<String>> {
         let response = client()
