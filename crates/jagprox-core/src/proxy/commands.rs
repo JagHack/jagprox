@@ -79,6 +79,14 @@ pub fn handle(s: &Session, message: &str) -> bool {
         "statcheck" => run(Box::pin(async move { statcheck(&s2, args).await })),
         "jtitles" => run(Box::pin(async move { jtitles(&s2, args).await })),
         "playercount" => run(Box::pin(async move { playercount(&s2, args).await })),
+        // `/status online|busy|away|offline` is Hypixel's own command.
+        "status"
+            if args.len() == 1
+                && ["online", "busy", "away", "offline"]
+                    .contains(&args[0].to_lowercase().as_str()) =>
+        {
+            false
+        }
         "status" => {
             let Some(name) = args.first() else {
                 s.chat("§cUsage: /status <username>");
@@ -419,12 +427,16 @@ async fn statcheck(s: &Session, args: Vec<String>) -> Result<(), String> {
         show_lines(s, &reports::statcheck_modes(&args[1..].join(" ")));
         return Ok(());
     }
-    let username = args.get(1..).map(|a| a.join(" ")).unwrap_or_default();
-    if mode.is_empty() || username.is_empty() {
-        s.chat("§cUsage: /sc <gamemode> <username>");
+    if mode.is_empty() {
+        s.chat("§cUsage: /sc <gamemode> [username]");
         s.chat("§eUse /sc ? to see all available gamemodes.");
         return Ok(());
     }
+    // `/sc <mode>` with no name checks yourself.
+    let username = match args[1..].join(" ") {
+        name if name.is_empty() => s.username().to_string(),
+        name => name,
+    };
     let result = lookups::statcheck(s, &mode, &username).await;
     if let Some(sc) = result
         && s.proxy().config().stats_telemetry()
@@ -902,7 +914,7 @@ fn help(s: &Session) {
         .to_string();
     let mut list = vec![
         (
-            format!("/{sc} <game> <player>"),
+            format!("/{sc} <game> [player]"),
             "Checks Hypixel stats for a player.",
         ),
         (
