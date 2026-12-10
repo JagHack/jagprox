@@ -56,6 +56,10 @@ pub struct Feed {
     /// Set by a Respawn: the next position from Hypixel re-places the spectators and
     /// respawns the broadcaster model (the client dropped both).
     respawned: AtomicBool,
+    /// The model couldn't be spawned yet: a 1.8 client drops a Spawn Player whose
+    /// uuid isn't in its tab list, and after a world change Hypixel re-adds the
+    /// broadcaster's entry only after the first position. Spawned once it's back.
+    model_pending: AtomicBool,
 }
 
 impl Feed {
@@ -65,6 +69,7 @@ impl Feed {
             game: Mutex::new(GameState::new()),
             uuid,
             respawned: AtomicBool::new(false),
+            model_pending: AtomicBool::new(false),
         })
     }
 
@@ -103,11 +108,32 @@ impl Feed {
         };
         match leading_id(payload) {
             Some(cb::Respawn::ID) => self.respawned.store(true, Ordering::Relaxed),
+            // Hypixel sends a fresh JoinGame on every server switch, but spectators
+            // keep their own: a respawn into another dimension and back unloads the
+            // old world instead, then the next position re-places them like a Respawn.
+            Some(cb::JoinGame::ID) => {
+                self.respawned.store(true, Ordering::Relaxed);
+                let dimension = game.dimension;
+                for dimension in [if dimension == 0 { -1 } else { 0 }, dimension] {
+                    let respawn = cb::Respawn {
+                        dimension,
+                        difficulty: 2,
+                        game_mode: 2,
+                        level_type: "flat".into(),
+                    };
+                    self.fanout(&respawn.to_payload());
+                }
+            }
             Some(cb::PlayerPositionAndLook::ID)
                 if self.respawned.swap(false, Ordering::Relaxed) =>
             {
                 after.push(host::abilities());
                 after.extend(self.model_packets(&game));
+            }
+            Some(cb::PlayerListItem::ID)
+                if game.in_tab(self.uuid) && self.model_pending.swap(false, Ordering::Relaxed) =>
+            {
+                after.extend(self.model_spawn(&game));
             }
             // Change Game State "change gamemode" resets the spectator's flight.
             Some(mcproto::world::id::CHANGE_GAME_STATE) if payload.get(1) == Some(&3) => {
@@ -127,6 +153,19 @@ impl Feed {
     /// couple of blocks above it.
     fn model_packets(&self, game: &GameState) -> Vec<Vec<u8>> {
         let pos = game.position.unwrap_or((0.0, 64.0, 0.0, 0.0, 0.0));
+        let mut out = if game.in_tab(self.uuid) {
+            self.model_spawn(game)
+        } else {
+            self.model_pending.store(true, Ordering::Relaxed);
+            Vec::new()
+        };
+        out.push(host::position(pos.0, pos.1 + 2.0, pos.2, pos.3, pos.4));
+        out
+    }
+
+    /// The broadcaster model, spawned and dressed.
+    fn model_spawn(&self, game: &GameState) -> Vec<Vec<u8>> {
+        let pos = game.position.unwrap_or((0.0, 64.0, 0.0, 0.0, 0.0));
         let mut out = vec![transform::spawn_broadcaster(
             game.self_eid,
             self.uuid,
@@ -139,7 +178,6 @@ impl Feed {
         // Dress the model: Hypixel never sends equipment for the player themselves,
         // so synthesise it from the broadcaster's tracked inventory.
         out.extend(game.self_equipment_packets());
-        out.push(host::position(pos.0, pos.1 + 2.0, pos.2, pos.3, pos.4));
         out
     }
 
@@ -531,6 +569,21 @@ mod tests {
     use std::time::Duration;
     use tokio::net::TcpListener;
 
+    /// The tab-list Add for `uuid` that lets a 1.8 client spawn its model.
+    fn tab_add(uuid: u128) -> Vec<u8> {
+        cb::PlayerListItem {
+            action: cb::PlayerListAction::Add(vec![cb::PlayerAdd {
+                uuid,
+                name: "Broadcaster".into(),
+                properties: Vec::new(),
+                game_mode: 0,
+                ping: 0,
+                display_name: None,
+            }]),
+        }
+        .to_payload()
+    }
+
     fn ids(rx: &mut mpsc::Receiver<Vec<u8>>) -> Vec<i32> {
         std::iter::from_fn(|| rx.try_recv().ok())
             .filter_map(|p| leading_id(&p))
@@ -553,6 +606,7 @@ mod tests {
     #[test]
     fn respawn_replaces_spectator_and_broadcaster_model() {
         let (b, _chat) = Broadcast::detached(1);
+        b.observe(&tab_add(1));
         let (_snapshot, mut rx) = b.add_spectator();
         b.observe(
             &cb::Respawn {
@@ -572,6 +626,65 @@ mod tests {
         // Only the first position after a respawn does this.
         b.observe(&host::position(1.0, 70.0, 2.0, 0.0, 0.0));
         assert!(ids(&mut rx).is_empty());
+    }
+
+    #[test]
+    fn server_switch_join_game_resets_spectator_world() {
+        let (b, _chat) = Broadcast::detached(1);
+        b.observe(&tab_add(1));
+        let (_snapshot, mut rx) = b.add_spectator();
+        b.observe(
+            &cb::JoinGame {
+                entity_id: 77,
+                game_mode: 0,
+                dimension: 0,
+                difficulty: 2,
+                max_players: 1,
+                level_type: "default".into(),
+                reduced_debug_info: false,
+            }
+            .to_payload(),
+        );
+        let respawns: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok())
+            .map(|p| cb::Respawn::from_payload(&p).unwrap().dimension)
+            .collect();
+        assert_eq!(respawns, vec![-1, 0], "unload via another dimension, then back");
+        b.observe(&host::position(1.0, 70.0, 2.0, 0.0, 0.0));
+        let got = ids(&mut rx);
+        assert!(got.contains(&cb::PlayerPositionAndLook::ID), "{got:?}");
+        assert!(got.contains(&world::id::SPAWN_PLAYER), "model respawned: {got:?}");
+    }
+
+    #[test]
+    fn model_waits_for_its_tab_entry_after_a_world_change() {
+        let (b, _chat) = Broadcast::detached(1);
+        b.observe(&tab_add(1));
+        let (_snapshot, mut rx) = b.add_spectator();
+        b.observe(
+            &cb::PlayerListItem {
+                action: cb::PlayerListAction::Remove(vec![1]),
+            }
+            .to_payload(),
+        );
+        b.observe(
+            &cb::Respawn {
+                dimension: 0,
+                difficulty: 2,
+                game_mode: 0,
+                level_type: "default".into(),
+            }
+            .to_payload(),
+        );
+        b.observe(&host::position(1.0, 70.0, 2.0, 0.0, 0.0));
+        let got = ids(&mut rx);
+        assert!(got.contains(&cb::PlayerPositionAndLook::ID), "{got:?}");
+        assert!(!got.contains(&world::id::SPAWN_PLAYER), "no tab entry yet: {got:?}");
+        b.observe(&tab_add(1));
+        let got = ids(&mut rx);
+        assert_eq!(got.first(), Some(&cb::PlayerListItem::ID), "{got:?}");
+        assert!(got.contains(&world::id::SPAWN_PLAYER), "spawned once re-added: {got:?}");
+        b.observe(&tab_add(1));
+        assert_eq!(ids(&mut rx), vec![cb::PlayerListItem::ID], "only once");
     }
 
     #[test]

@@ -101,6 +101,11 @@ impl GameState {
         Self::default()
     }
 
+    /// Whether `uuid` has a tab-list entry (a 1.8 client only spawns players that do).
+    pub fn in_tab(&self, uuid: u128) -> bool {
+        self.tab.contains_key(&uuid)
+    }
+
     /// Whether a world has been loaded (we have a JoinGame to base a spectator on).
     pub fn ready(&self) -> bool {
         self.join_game.is_some()
