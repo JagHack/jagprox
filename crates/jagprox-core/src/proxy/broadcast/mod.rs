@@ -648,11 +648,18 @@ mod tests {
         let respawns: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok())
             .map(|p| cb::Respawn::from_payload(&p).unwrap().dimension)
             .collect();
-        assert_eq!(respawns, vec![-1, 0], "unload via another dimension, then back");
+        assert_eq!(
+            respawns,
+            vec![-1, 0],
+            "unload via another dimension, then back"
+        );
         b.observe(&host::position(1.0, 70.0, 2.0, 0.0, 0.0));
         let got = ids(&mut rx);
         assert!(got.contains(&cb::PlayerPositionAndLook::ID), "{got:?}");
-        assert!(got.contains(&world::id::SPAWN_PLAYER), "model respawned: {got:?}");
+        assert!(
+            got.contains(&world::id::SPAWN_PLAYER),
+            "model respawned: {got:?}"
+        );
     }
 
     #[test]
@@ -678,11 +685,17 @@ mod tests {
         b.observe(&host::position(1.0, 70.0, 2.0, 0.0, 0.0));
         let got = ids(&mut rx);
         assert!(got.contains(&cb::PlayerPositionAndLook::ID), "{got:?}");
-        assert!(!got.contains(&world::id::SPAWN_PLAYER), "no tab entry yet: {got:?}");
+        assert!(
+            !got.contains(&world::id::SPAWN_PLAYER),
+            "no tab entry yet: {got:?}"
+        );
         b.observe(&tab_add(1));
         let got = ids(&mut rx);
         assert_eq!(got.first(), Some(&cb::PlayerListItem::ID), "{got:?}");
-        assert!(got.contains(&world::id::SPAWN_PLAYER), "spawned once re-added: {got:?}");
+        assert!(
+            got.contains(&world::id::SPAWN_PLAYER),
+            "spawned once re-added: {got:?}"
+        );
         b.observe(&tab_add(1));
         assert_eq!(ids(&mut rx), vec![cb::PlayerListItem::ID], "only once");
     }
