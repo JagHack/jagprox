@@ -7,6 +7,7 @@ mod lookups;
 pub mod modules;
 mod server;
 mod session;
+mod settings_menu;
 
 pub use server::{Proxy, ProxyOptions};
 pub use session::{Out, Session};

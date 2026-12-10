@@ -15,7 +15,7 @@ use tokio::task::AbortHandle;
 
 use super::modules::{self, ServerPacket, State};
 use super::server::Proxy;
-use super::{CHAT_PREFIX, commands};
+use super::{CHAT_PREFIX, commands, settings_menu};
 use crate::api::{Backend, Hypixel};
 use crate::log::log;
 use crate::msauth::McSession;
@@ -450,6 +450,12 @@ async fn client_to_server(
                 Ok(chat) => on_player_chat(&session, &chat.message).then_some(Out::Frame(frame)),
                 Err(_) => Some(Out::Frame(frame)),
             },
+            Ok(id @ (settings_menu::CLICK_WINDOW | settings_menu::CLOSE_WINDOW)) => {
+                match frame.payload() {
+                    Ok(p) if settings_menu::on_client_packet(&session, id, &p) => None,
+                    _ => Some(Out::Frame(frame)),
+                }
+            }
             _ => Some(Out::Frame(frame)),
         };
         if let Some(out) = out

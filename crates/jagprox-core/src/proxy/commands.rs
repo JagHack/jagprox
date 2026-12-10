@@ -11,6 +11,7 @@ use super::broadcast;
 use super::lookups;
 use super::modules::party;
 use super::session::Session;
+use super::settings_menu;
 use crate::constants::{self, QUICK_QUEUE};
 use crate::js::{to_fixed, to_locale};
 use crate::log::{debug, log};
@@ -118,8 +119,24 @@ pub fn handle(s: &Session, message: &str) -> bool {
             }
             true
         }
+        "jagprox"
+            if args
+                .first()
+                .is_some_and(|a| a.eq_ignore_ascii_case("settings")) =>
+        {
+            settings_menu::open(s);
+            true
+        }
         "jagprox" => {
             help(s);
+            true
+        }
+        "jsettings" => {
+            settings_menu::open(s);
+            true
+        }
+        "alias" => {
+            alias(s, args);
             true
         }
         "drpc" => {
@@ -849,6 +866,14 @@ fn help(s: &Session) {
             "Spectates a friend's live broadcast (reconnect to apply; reconnect again to leave).",
         ),
         ("/jagprox".into(), "Displays this help message."),
+        (
+            "/jsettings".into(),
+            "Opens the settings menu (also /jagprox settings).",
+        ),
+        (
+            "/alias <add|remove|list> [args]".into(),
+            "Your own command shortcuts, e.g. /alias add bw4 /play bedwars_four_four.",
+        ),
     ];
     // JS localeCompare: case-insensitive first.
     list.sort_by(|a, b| {
@@ -885,10 +910,63 @@ fn drpc(s: &Session) {
 }
 
 /// Saves one config key, telling the player if it fails (JS `saveConfig`).
-fn save(s: &Session, key: &str, change: impl FnOnce(&mut Map<String, Value>)) {
+pub(super) fn save(s: &Session, key: &str, change: impl FnOnce(&mut Map<String, Value>)) {
     if let Err(e) = s.proxy().config().update(&[key], change) {
         s.chat("§cError saving configuration to file.");
         log(format!("Config save error: {e}"));
+    }
+}
+
+/// `/alias add <name> <command...>|remove <name>|list [filter]`: edits aliases.json.
+fn alias(s: &Session, args: Vec<String>) {
+    let action = normalize_action(args.first().map(|a| a.to_lowercase()).as_deref());
+    let name = args
+        .get(1)
+        .map(|n| format!("/{}", n.trim_start_matches('/')));
+    let aliases = s.proxy().aliases();
+    match (action.as_deref(), name) {
+        (Some("add"), Some(name)) if args.len() > 2 => {
+            let target = args[2..].join(" ");
+            match aliases.set(&name, Some(&target)) {
+                Ok(()) => s.chat(&format!("§aAlias added: §d{name} §8» §f{target}")),
+                Err(e) => s.chat(&format!("§cCouldn't save the alias: {e}")),
+            }
+        }
+        (Some("remove"), Some(_)) => {
+            // The whole rest, so multi-word aliases like `/q solo` can be removed.
+            let name = format!("/{}", args[1..].join(" ").trim_start_matches('/'));
+            if aliases.get(&name).is_none() {
+                s.chat(&format!("§cNo alias named '{name}'."));
+                return;
+            }
+            match aliases.set(&name, None) {
+                Ok(()) => s.chat(&format!("§aRemoved the alias §d{name}§a.")),
+                Err(e) => s.chat(&format!("§cCouldn't save the aliases: {e}")),
+            }
+        }
+        (Some("list"), _) => {
+            let filter = args[1..].join(" ").to_lowercase();
+            let list: Vec<_> = aliases
+                .all()
+                .into_iter()
+                .filter(|(k, v)| format!("{k} {v}").to_lowercase().contains(&filter))
+                .collect();
+            if list.is_empty() {
+                s.chat("§dNo aliases found.");
+                return;
+            }
+            let mut message = format!("{DIVIDER}\n§r  §5§lYour Aliases\n \n");
+            for (k, v) in list {
+                message.push_str(&format!("§r  §d{k} §8» §f{v}\n"));
+            }
+            message.push_str(&format!("\n{DIVIDER}"));
+            s.chat(&message);
+        }
+        _ => {
+            s.chat("§cUsage: /alias add <name> <command...>");
+            s.chat("§cRemove: /alias remove <name...> §8| §cList: /alias list [filter]");
+            s.chat("§7Words after an alias are passed on: §f/alias add w /msg§7, then §f/w Bob hi");
+        }
     }
 }
 

@@ -91,6 +91,9 @@ pub struct GameState {
     /// index, so the held item (equipment slot 0) can be kept in sync.
     self_hotbar: HashMap<u8, Vec<u8>>,
     self_held_index: u8,
+    /// Every window-0 slot as raw item bytes, so the settings menu can resync the
+    /// inventory part of its chest after the client predicts a click.
+    self_inventory: HashMap<i16, Vec<u8>>,
 }
 
 impl GameState {
@@ -318,12 +321,18 @@ impl GameState {
 
     /// Files one window-0 inventory slot into the armor map or the hotbar.
     fn store_inventory_slot(&mut self, slot: i16, item: Vec<u8>) {
+        self.self_inventory.insert(slot, item.clone());
         // Inventory armor slots 5..=8 map to EntityEquipment slots 4..=1.
         if let Some(eq) = armor_equipment_slot(slot) {
             self.self_equipment.insert(eq, item);
         } else if (36..=44).contains(&slot) {
             self.self_hotbar.insert((slot - 36) as u8, item);
         }
+    }
+
+    /// The player's own window-0 slot as raw item bytes, if Hypixel has sent it.
+    pub fn inventory_slot(&self, slot: i16) -> Option<&[u8]> {
+        self.self_inventory.get(&slot).map(Vec::as_slice)
     }
 
     /// Recompute the held item (EntityEquipment slot 0) from the selected hotbar slot.

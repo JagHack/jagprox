@@ -155,6 +155,13 @@ For a comprehensive guide on all features of the Jagprox Launcher, please refer 
 * `/jagprox`
   Displays the list of available custom commands.
 
+* `/jsettings` (or `/jagprox settings`)
+  Opens a settings menu: left-click a setting to step it forward, right-click to step back, shift-click to reset it.
+
+* `/alias <add|remove|list> [args]`
+  Your own command shortcuts, saved to `aliases.json`. Words after an alias are passed on.
+  *Example:* `/alias add w /msg`, then `/w Steve hi` sends `/msg Steve hi`.
+
 * `/gt | /gametrack [hour|day|log] [hour count if used with hour]`
   Shows you the stats for the given hours/day or logs your last games.
 
