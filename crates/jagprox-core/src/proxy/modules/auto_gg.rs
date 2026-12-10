@@ -26,6 +26,8 @@ const GAME_OVER_KEYWORDS: &[&str] = &[
 #[derive(Default)]
 pub struct AutoGg {
     sent_this_game: bool,
+    /// Server switches so far; auto requeue skips if one happened while it waited.
+    switches: u64,
 }
 
 impl AutoGg {
@@ -34,14 +36,16 @@ impl AutoGg {
     }
 }
 
+/// Once per game, on a game-over title: Auto GG and auto requeue.
 pub fn handle(st: &mut State, s: &Session, packet: &ServerPacket) {
+    if let ServerPacket::JoinGame(_) | ServerPacket::Respawn(_) = packet {
+        st.auto_gg.switches += 1;
+        return;
+    }
     let ServerPacket::Title(Title::Title(text)) = packet else {
         return;
     };
-    let Some(settings) = s.proxy().config().get("auto_gg") else {
-        return;
-    };
-    if settings.get("enabled").and_then(Value::as_bool) != Some(true) || st.auto_gg.sent_this_game {
+    if st.auto_gg.sent_this_game {
         return;
     }
     let clean = match serde_json::from_str::<Value>(text) {
@@ -52,24 +56,47 @@ pub fn handle(st: &mut State, s: &Session, packet: &ServerPacket) {
     if !GAME_OVER_KEYWORDS.iter().any(|k| upper.contains(k)) {
         return;
     }
-
     // Win/loss recording is gametrack's job; this only sends the message.
     st.auto_gg.sent_this_game = true;
-    let delay = settings
-        .get("delay")
-        .and_then(Value::as_f64)
-        .unwrap_or(1500.0)
-        .max(0.0);
-    let message = settings
-        .get("message")
-        .and_then(Value::as_str)
-        .filter(|m| !m.is_empty())
-        .unwrap_or("gg")
-        .to_string();
-    let session = s.clone();
-    s.spawn(async move {
-        tokio::time::sleep(Duration::from_millis(delay as u64)).await;
-        session.send_server_chat(&format!("/ac {message}"));
-        log(format!("AutoGG (Title) sent: \"{message}\""));
-    });
+    let millis = |v: &Value, default: f64| {
+        v.get("delay")
+            .and_then(Value::as_f64)
+            .unwrap_or(default)
+            .max(0.0) as u64
+    };
+
+    let gg = s.proxy().config().get("auto_gg").unwrap_or_default();
+    if gg.get("enabled").and_then(Value::as_bool) == Some(true) {
+        let delay = millis(&gg, 1500.0);
+        let message = gg
+            .get("message")
+            .and_then(Value::as_str)
+            .filter(|m| !m.is_empty())
+            .unwrap_or("gg")
+            .to_string();
+        let session = s.clone();
+        s.spawn(async move {
+            tokio::time::sleep(Duration::from_millis(delay)).await;
+            session.send_server_chat(&format!("/ac {message}"));
+            log(format!("AutoGG (Title) sent: \"{message}\""));
+        });
+    }
+
+    let requeue = s.proxy().config().get("auto_requeue").unwrap_or_default();
+    if requeue.get("enabled").and_then(Value::as_bool) == Some(true)
+        && let Some(play) = st.last_play_command.clone()
+    {
+        let delay = millis(&requeue, 3000.0);
+        let switches = st.auto_gg.switches;
+        let session = s.clone();
+        s.spawn(async move {
+            tokio::time::sleep(Duration::from_millis(delay)).await;
+            // Already left (Play Again, /l…): don't queue on top of that.
+            if session.state().auto_gg.switches != switches {
+                return;
+            }
+            session.chat(&format!("§dAuto requeue §8» §f{play}"));
+            session.send_server_chat(&play);
+        });
+    }
 }

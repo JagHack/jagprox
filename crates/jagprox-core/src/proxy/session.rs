@@ -41,10 +41,9 @@ struct Inner {
     tasks: Mutex<Vec<AbortHandle>>,
     /// Set while this session is broadcasting its game to spectators.
     broadcast: Mutex<Option<Arc<super::broadcast::Broadcast>>>,
-    /// The tracked world, fed on every clientbound packet so a broadcast started
-    /// mid-game already has the chunks/entities Hypixel sent at join. Shared with
-    /// the active `Broadcast`, if any.
-    game: Arc<Mutex<super::broadcast::GameState>>,
+    /// The tracked world and who it streams to, fed on every packet so a broadcast
+    /// or recording started mid-game already has the chunks Hypixel sent at join.
+    feed: Arc<super::broadcast::Feed>,
 }
 
 /// Handles modules and commands use to talk to both sides. Cheap to clone.
@@ -116,20 +115,9 @@ impl Session {
             .unwrap_or_else(|e| e.into_inner()) = broadcast;
     }
 
-    /// Feeds one clientbound payload into the always-on world tracker. Used while
-    /// not broadcasting; a `Broadcast` updates the same shared state itself.
-    pub fn observe_world(&self, payload: &[u8]) {
-        self.inner
-            .game
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .observe(payload);
-    }
-
-    /// A handle to the tracked world, shared with a `Broadcast` so it snapshots the
-    /// world that was already loaded before broadcasting started.
-    pub fn game_handle(&self) -> Arc<Mutex<super::broadcast::GameState>> {
-        self.inner.game.clone()
+    /// The tracked world, shared with a `Broadcast` and the game recorder.
+    pub fn feed(&self) -> &Arc<super::broadcast::Feed> {
+        &self.inner.feed
     }
 
     /// Runs a task that is cancelled when the session ends.
@@ -213,7 +201,7 @@ impl Session {
                 state: Mutex::new(State::default()),
                 tasks: Mutex::new(Vec::new()),
                 broadcast: Mutex::new(None),
-                game: Arc::new(Mutex::new(super::broadcast::GameState::new())),
+                feed: super::broadcast::Feed::new(0xabcd),
             }),
         };
         (session, client_rx)
@@ -262,6 +250,7 @@ pub(super) async fn run(
 ) -> Result<(), String> {
     let (to_client, client_rx) = mpsc::channel(QUEUE);
     let (to_server, server_rx) = mpsc::channel(QUEUE);
+    let feed_uuid = uuid.clone();
     let session = Session {
         inner: Arc::new(Inner {
             proxy: proxy.clone(),
@@ -273,7 +262,9 @@ pub(super) async fn run(
             state: Mutex::new(State::default()),
             tasks: Mutex::new(Vec::new()),
             broadcast: Mutex::new(None),
-            game: Arc::new(Mutex::new(super::broadcast::GameState::new())),
+            feed: super::broadcast::Feed::new(
+                mcproto::packets::parse_uuid(&feed_uuid).unwrap_or(0),
+            ),
         }),
     };
     proxy.set_current(Some(session.clone()));
@@ -354,17 +345,13 @@ async fn server_to_client(
             }
             Err(e) => return Err(e.to_string()),
         };
-        // Track the world on every packet so a broadcast started mid-game already
-        // has the chunks Hypixel sent at join; while broadcasting, also fan the
-        // live stream out to spectators (both update the same shared GameState).
-        // Decompressed once here and shared with the modules below.
+        // Track the world on every packet so a broadcast or recording started
+        // mid-game already has the chunks Hypixel sent at join; the feed also fans
+        // the stream out to spectators and the recorder. Decompressed once here and
+        // shared with the modules below.
         let payload = frame.payload().ok();
         if let Some(payload) = &payload {
-            if let Some(broadcast) = session.broadcast() {
-                broadcast.observe(payload);
-            } else {
-                session.observe_world(payload);
-            }
+            session.feed().observe(payload);
         }
         let changed = payload
             .as_deref()
@@ -431,10 +418,8 @@ async fn client_to_server(
             Err(mcproto::Error::Closed) => return Ok(()),
             Err(e) => return Err(e.to_string()),
         };
-        // While broadcasting, drive the broadcaster's model from their own movement.
-        if let Some(broadcast) = session.broadcast() {
-            feed_broadcaster_movement(&broadcast, &frame);
-        }
+        // Drive the player's model (for spectators and recordings) from their movement.
+        feed_broadcaster_movement(session.feed(), &frame);
         let out = match frame.id() {
             Ok(sb::PluginMessage::ID) => match frame
                 .payload()
@@ -467,7 +452,7 @@ async fn client_to_server(
 }
 
 /// Feeds the broadcaster's own movement/arm-swing into their spectators' model.
-fn feed_broadcaster_movement(broadcast: &super::broadcast::Broadcast, frame: &Frame) {
+fn feed_broadcaster_movement(broadcast: &super::broadcast::Feed, frame: &Frame) {
     let Ok(id) = frame.id() else { return };
     let Ok(payload) = frame.payload() else { return };
     match id {

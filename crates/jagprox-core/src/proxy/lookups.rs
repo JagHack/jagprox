@@ -56,8 +56,35 @@ pub async fn status(s: &Session, username: &str) {
     }
 }
 
+/// One player's line in party/queue stats, with what the threat summary needs.
+struct Checked {
+    block: String,
+    name: String,
+    /// The mode's main ratio (FKDR, KDR or WLR).
+    ratio: Option<f64>,
+    /// No Minecraft account or no Hypixel profile: most likely a nick.
+    nicked: bool,
+}
+
+/// The main ratio of a mode: FKDR, KDR or WLR (see [`ratio_label`]).
+fn main_ratio(stats: &stat_format::ModeStats, game: &GameInfo) -> f64 {
+    match game.api_name {
+        "Bedwars" => stat_format::ratio(stats.final_kills, stats.final_deaths),
+        "SkyWars" => stat_format::ratio(stats.kills, stats.deaths),
+        _ => stat_format::ratio(stats.wins, stats.losses),
+    }
+}
+
+fn ratio_label(game: &GameInfo) -> &'static str {
+    match game.api_name {
+        "Bedwars" => "FKDR",
+        "SkyWars" => "KDR",
+        _ => "WLR",
+    }
+}
+
 /// One player's block in party/queue stats (JS `getAndFormatPartyPlayerStats`).
-async fn player_block(s: &Session, username: &str, game: &GameInfo) -> Option<String> {
+async fn player_block(s: &Session, username: &str, game: &GameInfo) -> Option<Checked> {
     let clean = remove_rank_brackets(&strip_colors(username), false)
         .trim()
         .to_string();
@@ -65,13 +92,37 @@ async fn player_block(s: &Session, username: &str, game: &GameInfo) -> Option<St
         return None;
     }
     let real = reports::resolve_nickname(&clean, &s.proxy().config().nicknames());
+    let checked = |block: String, nicked: bool| Checked {
+        block,
+        name: clean.clone(),
+        ratio: None,
+        nicked,
+    };
     let profile = match s.hypixel().mojang_uuid(&real).await {
         Ok(Some(p)) => p,
-        Ok(None) | Err(_) => return Some(format!("  §c§o'{clean}' not found.")),
+        Ok(None) => {
+            return Some(checked(
+                format!("  §c§o'{clean}' not found §8(§cnick?§8)"),
+                true,
+            ));
+        }
+        Err(_) => return Some(checked(format!("  §c§o'{clean}' not found."), false)),
     };
     let data = match s.hypixel().stats(&profile.uuid).await {
         Ok(Some(d)) => d,
-        Ok(None) | Err(_) => return Some(format!("  §7{} §7- No stats found.", profile.username)),
+        Ok(None) => {
+            let line = format!(
+                "  §7{} §7- Never played Hypixel §8(§cnick?§8)",
+                profile.username
+            );
+            return Some(checked(line, true));
+        }
+        Err(_) => {
+            return Some(checked(
+                format!("  §7{} §7- No stats found.", profile.username),
+                false,
+            ));
+        }
     };
     let player = Some(data.player.as_ref());
     let stats = stat_format::get_mode_stats(player, game);
@@ -82,15 +133,20 @@ async fn player_block(s: &Session, username: &str, game: &GameInfo) -> Option<St
         profile.username
     );
     if !stats.has_stats {
-        return Some(format!("{header} §7- No stats found."));
+        return Some(checked(format!("{header} §7- No stats found."), false));
     }
     if let Some(level) = &stats.level_text {
         header.push_str(&format!(" §8[§d{level}§8]"));
     }
-    Some(format!(
-        "{header}\n    {}",
-        stat_format::format_compact_line(&stats, game.api_name)
-    ))
+    Some(Checked {
+        block: format!(
+            "{header}\n    {}",
+            stat_format::format_compact_line(&stats, game.api_name)
+        ),
+        name: profile.username,
+        ratio: Some(main_ratio(&stats, game)),
+        nicked: false,
+    })
 }
 
 /// JS `/\[.*?\]\s/g` (`optional_space = false`) or `/\[.*?\]\s?/g` (`true`).
@@ -123,7 +179,7 @@ fn remove_rank_brackets(text: &str, optional_space: bool) -> String {
     out
 }
 
-async fn stat_blocks(s: &Session, names: Vec<String>, game: &'static GameInfo) -> Vec<String> {
+async fn stat_blocks(s: &Session, names: Vec<String>, game: &'static GameInfo) -> Vec<Checked> {
     map_limit(names, LOOKUP_CONCURRENCY, |name| {
         let s = s.clone();
         async move { player_block(&s, &name, game).await }
@@ -132,6 +188,48 @@ async fn stat_blocks(s: &Session, names: Vec<String>, game: &'static GameInfo) -
     .into_iter()
     .flatten()
     .collect()
+}
+
+/// The top threats, likely nicks and noted players of a game, as summary lines.
+fn threat_summary(s: &Session, checked: &[Checked], game: &GameInfo) -> Vec<String> {
+    let label = ratio_label(game);
+    let mut threats: Vec<(f64, &str)> = checked
+        .iter()
+        .filter_map(|c| c.ratio.map(|r| (r, c.name.as_str())))
+        .collect();
+    threats.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut lines = Vec::new();
+    if !threats.is_empty() {
+        let top: Vec<String> = threats
+            .iter()
+            .take(3)
+            .map(|(r, name)| {
+                format!(
+                    "§f{name} §8({}{} {label}§8)",
+                    ratio_color(*r),
+                    to_fixed(*r, 2)
+                )
+            })
+            .collect();
+        lines.push(format!("  §c§lThreats §8» {}", top.join("§7, ")));
+    }
+    let nicks: Vec<&str> = checked
+        .iter()
+        .filter(|c| c.nicked)
+        .map(|c| c.name.as_str())
+        .collect();
+    if !nicks.is_empty() {
+        lines.push(format!(
+            "  §e§lLikely nicked §8» §f{}",
+            nicks.join("§7, §f")
+        ));
+    }
+    for c in checked {
+        if let Some(note) = super::commands::note_for(s, &c.name) {
+            lines.push(format!("  §6§lNote §8» §f{}§7: §f{note}", c.name));
+        }
+    }
+    lines
 }
 
 /// `/psc`: the stats of everyone `/party list` named.
@@ -151,7 +249,11 @@ pub async fn party_stats(s: &Session, members: Vec<String>, mode: Option<String>
         members.len(),
         game.display_name
     ));
-    let blocks = stat_blocks(s, members, game).await;
+    let blocks: Vec<String> = stat_blocks(s, members, game)
+        .await
+        .into_iter()
+        .map(|c| c.block)
+        .collect();
     s.chat(&format!(
         "{DIVIDER}\n  §5§lParty Stats for §d{}\n \n{}\n{DIVIDER}",
         game.display_name,
@@ -193,12 +295,19 @@ pub async fn queue_bulk(s: &Session, names: Vec<String>, game_key: Option<String
         super::modules::tab_manager::update_player_tags(&tags, tag_names, &tag_key).await
     });
 
-    let blocks = stat_blocks(s, names, game).await;
-    if blocks.is_empty() {
+    let checked = stat_blocks(s, names, game).await;
+    if checked.is_empty() {
         return;
     }
+    let blocks: Vec<&str> = checked.iter().map(|c| c.block.as_str()).collect();
+    let summary = threat_summary(s, &checked, game);
+    let summary = if summary.is_empty() {
+        String::new()
+    } else {
+        format!("\n \n{}", summary.join("\n"))
+    };
     s.chat(&format!(
-        "{DIVIDER}\n  §5§lGame Stats §8({})\n \n{}\n{DIVIDER}",
+        "{DIVIDER}\n  §5§lGame Stats §8({})\n \n{}{summary}\n{DIVIDER}",
         game.display_name,
         blocks.join("\n \n")
     ));
@@ -229,8 +338,14 @@ fn ratio_color(ratio: f64) -> &'static str {
 /// Tab prefix/suffix for a player (each at most 16 characters), or `None`.
 pub async fn tab_data(s: &Session, name: &str, game_key: &str) -> Option<(String, String)> {
     let game = constants::game_mode(game_key)?;
-    let profile = s.hypixel().mojang_uuid(name).await.ok()??;
-    let data = s.hypixel().stats(&profile.uuid).await.ok()??;
+    // No account or no Hypixel profile: tag them as a likely nick.
+    let nick = || Some(("§c[NICK] ".to_string(), String::new()));
+    let Some(profile) = s.hypixel().mojang_uuid(name).await.ok()? else {
+        return nick();
+    };
+    let Some(data) = s.hypixel().stats(&profile.uuid).await.ok()? else {
+        return nick();
+    };
     let stats = stat_format::get_mode_stats(Some(&data.player), game);
     if !stats.has_stats {
         return None;
@@ -244,21 +359,11 @@ pub async fn tab_data(s: &Session, name: &str, game_key: &str) -> Option<(String
     let level = stats.level.unwrap_or(0.0);
     let level_text = stats.level_text.clone().unwrap_or_default();
     match game.api_name {
-        "Bedwars" => Some((
+        "Bedwars" | "SkyWars" => Some((
             cut(format!("{}[{level_text}] ", level_color(level))),
-            cut(suffix_for(stat_format::ratio(
-                stats.final_kills,
-                stats.final_deaths,
-            ))),
+            cut(suffix_for(main_ratio(&stats, game))),
         )),
-        "SkyWars" => Some((
-            cut(format!("{}[{level_text}] ", level_color(level))),
-            cut(suffix_for(stat_format::ratio(stats.kills, stats.deaths))),
-        )),
-        "Duels" => Some((
-            String::new(),
-            cut(suffix_for(stat_format::ratio(stats.wins, stats.losses))),
-        )),
+        "Duels" => Some((String::new(), cut(suffix_for(main_ratio(&stats, game))))),
         _ => None,
     }
 }

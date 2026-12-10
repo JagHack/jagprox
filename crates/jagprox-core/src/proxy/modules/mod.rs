@@ -30,8 +30,10 @@ pub struct State {
     pub ranks: rank_tracker::RankTracker,
     pub gametrack: gametrack::Gametrack,
     pub party: Option<party::PartyCapture>,
-    /// The next chat line is a custom Auto GG message (settings menu).
-    pub awaiting_gg_message: bool,
+    /// The open settings menu page: `None` is the main page, else (list, page).
+    pub menu: Option<(usize, usize)>,
+    /// A command the next chat line completes (the menu's Add / custom message).
+    pub chat_prompt: Option<String>,
     /// The last `/play` command, for `/rq`.
     pub last_play_command: Option<String>,
 }
@@ -191,6 +193,22 @@ fn on_chat(s: &Session, chat: &mut ChatMessage, nicknames: &crate::nicknames::Ni
                 );
                 changed = true;
             }
+            if let Some(name) = chat.clean.as_deref().and_then(clickable_sender)
+                && chat.packet.position != 2
+                && !name.eq_ignore_ascii_case(s.username())
+                && s.proxy().config().flag("clickable_names", true)
+            {
+                // The whole line acts on its sender; parts with their own click (links,
+                // Hypixel's buttons) keep it.
+                let wrapped = json!({
+                    "text": "",
+                    "extra": [json.clone()],
+                    "clickEvent": { "action": "run_command", "value": format!("/jagprox player {name}") },
+                    "hoverEvent": { "action": "show_text", "value": format!("§7Click for §f{name}§7: stats, report, note") },
+                });
+                chat.packet.message = wrapped.to_string();
+                changed = true;
+            }
             if chat.packet.position == 0 || chat.packet.position == 1 {
                 let _ = s
                     .proxy()
@@ -201,6 +219,15 @@ fn on_chat(s: &Session, chat: &mut ChatMessage, nicknames: &crate::nicknames::Ni
         }
     }
     changed
+}
+
+/// The sender of a player chat line, also in party, guild and private messages.
+fn clickable_sender(clean: &str) -> Option<String> {
+    let line = ["Party > ", "Guild > ", "Officer > ", "From ", "To "]
+        .iter()
+        .find_map(|p| clean.strip_prefix(p))
+        .unwrap_or(clean);
+    queue_stats::chat_sender(line)
 }
 
 /// Nicknames in the tab list.

@@ -18,6 +18,8 @@ pub struct TabAlerter {
     /// uuid → shown name (display name text if there is one)
     lobby: HashMap<u128, String>,
     alerted: HashSet<(String, u128)>,
+    /// Players whose note was already shown in this lobby.
+    noted: HashSet<u128>,
     pub position: (f64, f64, f64),
 }
 
@@ -26,6 +28,7 @@ impl TabAlerter {
         debug("Tab Alerter reset.");
         self.lobby.clear();
         self.alerted.clear();
+        self.noted.clear();
     }
 }
 
@@ -51,6 +54,12 @@ pub fn handle(st: &mut State, s: &Session, packet: &ServerPacket) {
                         .map_or_else(|| p.name.clone(), display_text);
                     alerter.lobby.insert(p.uuid, shown);
                     check(alerter, s, p.uuid);
+                    if !p.name.starts_with('§')
+                        && alerter.noted.insert(p.uuid)
+                        && let Some(note) = crate::proxy::commands::note_for(s, &p.name)
+                    {
+                        s.chat(&format!("§6Note §8» §f{}§7 is here: §f{note}", p.name));
+                    }
                 }
             }
             PlayerListAction::UpdateDisplayName(players) => {
@@ -67,6 +76,7 @@ pub fn handle(st: &mut State, s: &Session, packet: &ServerPacket) {
                 for uuid in uuids {
                     alerter.lobby.remove(uuid);
                     alerter.alerted.retain(|(_, u)| u != uuid);
+                    alerter.noted.remove(uuid);
                 }
             }
             _ => {}

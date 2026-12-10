@@ -122,6 +122,17 @@ pub fn handle(s: &Session, message: &str) -> bool {
         "jagprox"
             if args
                 .first()
+                .is_some_and(|a| a.eq_ignore_ascii_case("player")) =>
+        {
+            match args.get(1) {
+                Some(name) => player_actions(s, name),
+                None => s.chat("§cUsage: /jagprox player <name>"),
+            }
+            true
+        }
+        "jagprox"
+            if args
+                .first()
                 .is_some_and(|a| a.eq_ignore_ascii_case("settings")) =>
         {
             settings_menu::open(s);
@@ -131,12 +142,20 @@ pub fn handle(s: &Session, message: &str) -> bool {
             help(s);
             true
         }
+        "jsettings" if args.first().is_some_and(|a| a.eq_ignore_ascii_case("gg")) => {
+            settings_menu::set_gg_message(s, &args[1..].join(" "));
+            true
+        }
         "jsettings" => {
             settings_menu::open(s);
             true
         }
         "alias" => {
             alias(s, args);
+            true
+        }
+        "note" | "notes" => {
+            note(s, args);
             true
         }
         "drpc" => {
@@ -212,6 +231,48 @@ fn broadcast_command(s: &Session, args: Vec<String>) {
                 s.chat(&format!("§7Declined §f{from}§7."));
             }
         }
+        "allow" | "disallow" => {
+            let Some(name) = args.get(1).filter(|n| n.len() <= 16) else {
+                s.chat(&format!("§cUsage: /bc {sub} <name>"));
+                return;
+            };
+            let mut list = broadcast::watch_list(s);
+            let had = list.iter().any(|n| n.eq_ignore_ascii_case(name));
+            list.retain(|n| !n.eq_ignore_ascii_case(name));
+            if sub == "allow" {
+                list.push(name.clone());
+                // Also lets in a pending request (the [Always allow] click).
+                if let Some(b) = s.broadcast() {
+                    b.accept(name);
+                }
+                s.chat(&format!("§a{name} is on your watch list: they can always watch."));
+            } else if had {
+                s.chat(&format!("§7Removed §f{name} §7from your watch list."));
+            } else {
+                s.chat(&format!("§c{name} isn't on your watch list."));
+                return;
+            }
+            save(s, "watch_list", move |c| {
+                c.insert("watch_list".into(), json!(list));
+            });
+        }
+        "list" => {
+            let list = broadcast::watch_list(s);
+            if list.is_empty() {
+                s.chat("§7Your watch list is empty. §fAdd someone with /bc allow <name>.");
+            } else {
+                s.chat(&format!("§5Watch list §8» §f{}", list.join("§7, §f")));
+            }
+        }
+        "chat" | "say" => match s.broadcast() {
+            Some(b) if args.len() > 1 => {
+                let line = format!("§d[Watch] §5{}§7: §f{}", s.username(), args[1..].join(" "));
+                b.chat_spectators(&line);
+                s.chat(&line);
+            }
+            Some(_) => s.chat("§cUsage: /bc chat <message>"),
+            None => s.chat("§eYou aren't broadcasting."),
+        },
         "status" => match s.broadcast() {
             Some(b) => s.chat(&format!(
                 "§aBroadcasting — §f{}§a watching.",
@@ -219,7 +280,9 @@ fn broadcast_command(s: &Session, args: Vec<String>) {
             )),
             None => s.chat("§7Not broadcasting. §fUse /bc on."),
         },
-        _ => s.chat("§cUsage: §f/bc on|off|accept <name>|deny <name>|status"),
+        _ => s.chat(
+            "§cUsage: §f/bc on|off|accept <name>|deny <name>|allow <name>|disallow <name>|list|chat <msg>|status",
+        ),
     }
 }
 
@@ -858,14 +921,18 @@ fn help(s: &Session) {
             "Links your Minecraft account to your JagProx account.",
         ),
         (
-            "/bc <on|off|accept|deny|status>".into(),
-            "Broadcasts your game so a friend can spectate it live.",
+            "/bc <on|off|accept|deny|allow|disallow|list|chat|status>".into(),
+            "Broadcasts your game so friends can spectate it live; allow = watch list, chat = talk to watchers.",
         ),
         (
             "/watch <player>".into(),
             "Spectates a friend's live broadcast (reconnect to apply; reconnect again to leave).",
         ),
         ("/jagprox".into(), "Displays this help message."),
+        (
+            "/note <player> [text]|remove|list".into(),
+            "Private notes about players, shown when they're in your lobby.",
+        ),
         (
             "/jsettings".into(),
             "Opens the settings menu (also /jagprox settings).",
@@ -914,6 +981,119 @@ pub(super) fn save(s: &Session, key: &str, change: impl FnOnce(&mut Map<String, 
     if let Err(e) = s.proxy().config().update(&[key], change) {
         s.chat("§cError saving configuration to file.");
         log(format!("Config save error: {e}"));
+    }
+}
+
+/// The `player_notes` note for a player, if any.
+pub(super) fn note_for(s: &Session, name: &str) -> Option<String> {
+    s.proxy()
+        .config()
+        .get("player_notes")?
+        .as_object()?
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(name))
+        .and_then(|(_, v)| v.as_str().map(str::to_string))
+}
+
+/// `/note <player> [text...]|remove <player>|list`: private notes about players,
+/// shown when they show up in your lobby, game stats and the player actions line.
+fn note(s: &Session, args: Vec<String>) {
+    let notes: Map<String, Value> = s
+        .proxy()
+        .config()
+        .get("player_notes")
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    match args.first().map(|a| a.to_lowercase()).as_deref() {
+        None => {
+            s.chat("§cUsage: /note <player> <text...>");
+            s.chat(
+                "§cShow: /note <player> §8| §cRemove: /note remove <player> §8| §cList: /note list",
+            );
+        }
+        Some("list") => {
+            if notes.is_empty() {
+                s.chat("§dYou have no player notes.");
+                return;
+            }
+            s.chat("§5Your player notes:");
+            for (name, text) in &notes {
+                s.chat(&format!(
+                    "§8- §d{name} §8» §f{}",
+                    text.as_str().unwrap_or("")
+                ));
+            }
+        }
+        Some("remove" | "rem" | "delete" | "del") => {
+            let Some(name) = args.get(1) else {
+                s.chat("§cUsage: /note remove <player>");
+                return;
+            };
+            let Some(key) = notes.keys().find(|k| k.eq_ignore_ascii_case(name)).cloned() else {
+                s.chat(&format!("§cNo note for '{name}'."));
+                return;
+            };
+            s.chat(&format!("§aRemoved your note on {key}."));
+            save(s, "player_notes", move |c| {
+                if let Some(map) = c.get_mut("player_notes").and_then(Value::as_object_mut) {
+                    map.shift_remove(&key);
+                }
+            });
+        }
+        Some(_) if args.len() == 1 => match note_for(s, &args[0]) {
+            Some(text) => s.chat(&format!("§6Note §8» §f{}§7: §f{text}", args[0])),
+            None => s.chat(&format!("§7No note for §f{}§7.", args[0])),
+        },
+        Some(_) => {
+            let name = args[0].clone();
+            let text: String = args[1..].join(" ").chars().take(200).collect();
+            s.chat(&format!("§aNote saved: §f{name}§7: §f{text}"));
+            save(s, "player_notes", move |c| {
+                let mut map = c
+                    .get("player_notes")
+                    .and_then(|v| v.as_object().cloned())
+                    .unwrap_or_default();
+                map.retain(|k, _| !k.eq_ignore_ascii_case(&name));
+                map.insert(name, json!(text));
+                c.insert("player_notes".into(), Value::Object(map));
+            });
+        }
+    }
+}
+
+/// What a click on a player's name in chat shows: stat check, report, note, alert.
+pub(super) fn player_actions(s: &Session, name: &str) {
+    let valid = (1..=16).contains(&name.len())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    if !valid {
+        s.chat("§cThat isn't a player name.");
+        return;
+    }
+    let mode = s
+        .state()
+        .queue
+        .current_game_key
+        .clone()
+        .unwrap_or_else(|| "bw".into());
+    let button = |label: &str, action: &str, command: String, hover: &str| {
+        json!({
+            "text": format!("{label} "),
+            "clickEvent": { "action": action, "value": command },
+            "hoverEvent": { "action": "show_text", "value": hover },
+        })
+    };
+    let line = json!({
+        "text": format!("{}§5{name} §8» ", super::CHAT_PREFIX),
+        "extra": [
+            button("§a[Stats]", "run_command", format!("/sc {mode} {name}"), "§7Stat check"),
+            button("§c[Report]", "run_command", format!("/wdr {name}"), "§7Report with /wdr"),
+            button("§6[Note]", "suggest_command", format!("/note {name} "), "§7Write a note"),
+            button("§d[Alert]", "run_command", format!("/alert add {name}"), "§7Alert when they're in your lobby"),
+        ],
+    });
+    s.chat_at(&line.to_string(), 0);
+    if let Some(text) = note_for(s, name) {
+        s.chat(&format!("§6Note §8» §f{text}"));
     }
 }
 

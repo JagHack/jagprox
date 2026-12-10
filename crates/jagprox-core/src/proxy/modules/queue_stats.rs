@@ -311,20 +311,68 @@ fn pregame_chat(st: &mut State, s: &Session, clean: &str) {
     ));
     let session = s.clone();
     s.spawn(async move {
-        lookups::statcheck(&session, "bw", &name).await;
+        if let Some(sc) = lookups::statcheck(&session, "bw", &name).await {
+            auto_dodge(&session, &name, &sc.data.player);
+        }
     });
 }
 
+/// Auto-dodge: requeue out of a Bed Wars prequeue with a player over your limits
+/// (`auto_dodge: { enabled, fkdr, stars }`, 0 = no limit).
+fn auto_dodge(s: &Session, name: &str, player: &serde_json::Value) {
+    let config = s.proxy().config().get("auto_dodge").unwrap_or_default();
+    if config.get("enabled").and_then(|v| v.as_bool()) != Some(true) {
+        return;
+    }
+    let limit = |key: &str| {
+        config
+            .get(key)
+            .and_then(|v| v.as_f64())
+            .filter(|v| *v > 0.0)
+    };
+    let Some(game) = game_mode("bw") else { return };
+    let stats = crate::stat_format::get_mode_stats(Some(player), game);
+    let fkdr = crate::stat_format::ratio(stats.final_kills, stats.final_deaths);
+    let stars = stats.level.unwrap_or(0.0);
+    let reason = if limit("fkdr").is_some_and(|max| fkdr >= max) {
+        format!("{} FKDR", crate::js::to_fixed(fkdr, 2))
+    } else if limit("stars").is_some_and(|max| stars >= max) {
+        format!("{stars}✫")
+    } else {
+        return;
+    };
+    let play = {
+        let mut st = s.state();
+        // Still in that prequeue, and only one dodge per prequeue.
+        if st.queue.has_triggered || st.queue.pregame.take().is_none() {
+            return;
+        }
+        st.last_play_command.clone()
+    };
+    match play {
+        Some(play) => {
+            s.chat(&format!(
+                "§c§lDodging §r§f{name} §8(§c{reason}§8) §7- requeuing…"
+            ));
+            s.send_server_chat(&play);
+        }
+        None => s.chat(&format!(
+            "§c{name} is over your dodge limit ({reason}), but there's no game to requeue."
+        )),
+    }
+}
+
 /// `"[MVP+] Name: hi"` / `"Name: hi"` → `"Name"`, for a single-line player chat message.
-fn chat_sender(clean: &str) -> Option<String> {
+pub(super) fn chat_sender(clean: &str) -> Option<String> {
     if clean.contains(['\n', '\r']) {
         return None;
     }
     let (head, _) = clean.split_once(": ")?;
-    let name = match head.strip_prefix('[') {
-        Some(rest) => rest.split_once("] ")?.1,
-        None => head,
-    };
+    // Any number of leading tags: "[1✫] [MVP+] Name".
+    let mut name = head;
+    while let Some(rest) = name.strip_prefix('[') {
+        name = rest.split_once("] ")?.1;
+    }
     let valid = (1..=16).contains(&name.len())
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
     valid.then(|| name.to_string())
@@ -373,6 +421,7 @@ mod tests {
     fn pregame_chat_senders() {
         assert_eq!(chat_sender("[MVP+] Notch: gl").as_deref(), Some("Notch"));
         assert_eq!(chat_sender("jeb_: hi: there").as_deref(), Some("jeb_"));
+        assert_eq!(chat_sender("[12✫] [VIP+] Bob: gl").as_deref(), Some("Bob"));
         assert_eq!(chat_sender("Party > [VIP] Bob: hi"), None);
         assert_eq!(chat_sender("From [VIP] Bob: hi"), None);
         assert_eq!(chat_sender("Bob has joined (3/8)!"), None);

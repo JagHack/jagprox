@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use mcproto::packets::{Packet, clientbound as cb, parse_uuid};
+use mcproto::packets::{Packet, clientbound as cb};
 use serde_json::json;
 use tokio::sync::{mpsc, watch};
 
@@ -36,63 +36,71 @@ use crate::log::log;
 /// `config.yml` if you run your own broker.
 pub const DEFAULT_COMPASS: &str = "77.42.31.200:7676";
 
-struct Inner {
-    /// One channel per connected spectator, carrying ready-to-send payloads.
-    spectators: Vec<mpsc::Sender<Vec<u8>>>,
+/// Who a feed subscriber is: a broadcast's spectator or the game recorder. Stopping
+/// a broadcast disconnects its spectators but keeps recording.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Sub {
+    Spectator,
+    Recorder,
 }
 
-impl Inner {
-    /// Sends a payload to every spectator, dropping any whose connection has closed
-    /// or who fell too far behind: a skipped packet would desync their world for
-    /// good, so they rejoin fresh instead, and the broadcaster never blocks.
-    fn fanout(&mut self, payload: &[u8]) {
-        self.spectators
-            .retain(|tx| tx.try_send(payload.to_vec()).is_ok());
-    }
-}
-
-/// A running broadcast: the rendezvous control channel and the live fan-out.
-pub struct Broadcast {
-    inner: Mutex<Inner>,
-    /// The tracked world, shared with the owning session (which feeds it on every
-    /// clientbound packet, including the chunks loaded before broadcasting began).
-    game: Arc<Mutex<GameState>>,
+/// The session's world as a spectator sees it: the tracked world plus everyone it
+/// is streamed to (broadcast spectators, the game recorder). Always fed, so a
+/// broadcast or recording started mid-game already has the loaded world.
+pub struct Feed {
+    /// One channel per subscriber, carrying ready-to-send payloads.
+    subs: Mutex<Vec<(Sub, mpsc::Sender<Vec<u8>>)>>,
+    game: Mutex<GameState>,
+    /// The broadcaster's (recorder's) UUID, for their player model.
     uuid: u128,
-    /// Commands to send up the rendezvous control connection (accept/deny/ping).
-    control_tx: mpsc::Sender<ClientMsg>,
-    /// JSON chat component + position to show the broadcaster.
-    chat_tx: mpsc::UnboundedSender<(String, i8)>,
-    /// Flipped once by [`close`](Self::close); the rendezvous tasks watch it and exit.
-    closed: watch::Sender<bool>,
     /// Set by a Respawn: the next position from Hypixel re-places the spectators and
     /// respawns the broadcaster model (the client dropped both).
     respawned: AtomicBool,
 }
 
-impl Broadcast {
-    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+impl Feed {
+    pub fn new(uuid: u128) -> Arc<Self> {
+        Arc::new(Self {
+            subs: Mutex::new(Vec::new()),
+            game: Mutex::new(GameState::new()),
+            uuid,
+            respawned: AtomicBool::new(false),
+        })
     }
 
-    fn game(&self) -> std::sync::MutexGuard<'_, GameState> {
+    fn subs(&self) -> std::sync::MutexGuard<'_, Vec<(Sub, mpsc::Sender<Vec<u8>>)>> {
+        self.subs.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn game(&self) -> std::sync::MutexGuard<'_, GameState> {
         self.game.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Feeds one clientbound payload from Hypixel: track it, then forward to spectators.
+    /// Sends a payload to every subscriber, dropping any whose connection has closed
+    /// or who fell too far behind: a skipped packet would desync their world for
+    /// good, so they rejoin fresh instead, and the broadcaster never blocks.
+    fn fanout(&self, payload: &[u8]) {
+        self.subs()
+            .retain(|(_, tx)| tx.try_send(payload.to_vec()).is_ok());
+    }
+
+    /// Feeds one clientbound payload from Hypixel: track it, then forward to subscribers.
     ///
-    /// The world lock is held across the fan-out so [`add_spectator`](Self::add_spectator)
+    /// The world lock is held across the fan-out so [`add_sub`](Self::add_sub)
     /// can't snapshot and register between the two and miss or duplicate a packet.
     pub fn observe(&self, payload: &[u8]) {
         let mut game = self.game();
         game.observe(payload);
+        if self.subs().is_empty() {
+            return;
+        }
         // The broadcaster's own inventory packets are dropped for spectators, so when
         // their armor/held item changes, fan out synthesised EntityEquipment instead.
-        let equip = if changes_self_equipment(payload) {
+        let mut after = if changes_self_equipment(payload) {
             game.self_equipment_packets()
         } else {
             Vec::new()
         };
-        let mut after = equip;
         match leading_id(payload) {
             Some(cb::Respawn::ID) => self.respawned.store(true, Ordering::Relaxed),
             Some(cb::PlayerPositionAndLook::ID)
@@ -107,15 +115,11 @@ impl Broadcast {
             }
             _ => {}
         }
-        let forward = transform::for_spectator(payload);
-        if forward.is_some() || !after.is_empty() {
-            let mut inner = self.lock();
-            if let Some(forward) = forward {
-                inner.fanout(&forward);
-            }
-            for p in &after {
-                inner.fanout(p);
-            }
+        if let Some(forward) = transform::for_spectator(payload) {
+            self.fanout(&forward);
+        }
+        for p in &after {
+            self.fanout(p);
         }
     }
 
@@ -139,7 +143,7 @@ impl Broadcast {
         out
     }
 
-    /// The broadcaster moved and/or turned; move their model for every spectator.
+    /// The broadcaster moved and/or turned; move their model for every subscriber.
     /// Either part may be absent (the three serverbound movement packets carry
     /// position only, look only, or both).
     pub fn broadcaster_move(&self, pos: Option<(f64, f64, f64)>, look: Option<(f32, f32)>) {
@@ -148,33 +152,33 @@ impl Broadcast {
         let (x, y, z) = pos.unwrap_or((cur.0, cur.1, cur.2));
         let (yaw, pitch) = look.unwrap_or((cur.3, cur.4));
         game.position = Some((x, y, z, yaw, pitch));
-        let packets = transform::move_broadcaster(game.self_eid, x, y, z, yaw, pitch);
-        let mut inner = self.lock();
-        for p in packets {
-            inner.fanout(&p);
+        if self.subs().is_empty() {
+            return;
+        }
+        for p in transform::move_broadcaster(game.self_eid, x, y, z, yaw, pitch) {
+            self.fanout(&p);
         }
     }
 
     /// The broadcaster swung their arm.
     pub fn broadcaster_swung(&self) {
         let game = self.game();
-        let p = transform::swing_broadcaster(game.self_eid);
-        self.lock().fanout(&p);
-    }
-
-    /// The broadcaster selected a different hotbar slot (serverbound); update the
-    /// held item their model shows to spectators.
-    pub fn broadcaster_held(&self, index: u8) {
-        let mut game = self.game();
-        let packets = game.set_held_index(index);
-        let mut inner = self.lock();
-        for p in &packets {
-            inner.fanout(p);
+        if !self.subs().is_empty() {
+            self.fanout(&transform::swing_broadcaster(game.self_eid));
         }
     }
 
-    /// The play packets to send a joining spectator before the world snapshot.
-    pub fn spectator_join_sequence(&self) -> Vec<Vec<u8>> {
+    /// The broadcaster selected a different hotbar slot (serverbound); update the
+    /// held item their model shows.
+    pub fn broadcaster_held(&self, index: u8) {
+        let mut game = self.game();
+        for p in &game.set_held_index(index) {
+            self.fanout(p);
+        }
+    }
+
+    /// The play packets that start a spectator's world, before the snapshot.
+    pub fn join_sequence(&self) -> Vec<Vec<u8>> {
         let dimension = self.game().dimension as i8;
         let join = cb::JoinGame {
             entity_id: host::SPECTATOR_EID,
@@ -189,18 +193,62 @@ impl Broadcast {
         vec![join, host::abilities()]
     }
 
-    /// Snapshots the world and registers a new spectator, atomically so no live
+    /// Snapshots the world and registers a new subscriber, atomically so no live
     /// packet is missed or duplicated. The snapshot already ends with the broadcaster
     /// model and a position for the spectator.
-    pub fn add_spectator(&self) -> (Vec<Vec<u8>>, mpsc::Receiver<Vec<u8>>) {
+    pub fn add_sub(&self, kind: Sub) -> (Vec<Vec<u8>>, mpsc::Receiver<Vec<u8>>) {
         // Hold the world lock across snapshot + register so no live packet handled
         // by `observe` slips in between (it takes the same lock).
         let game = self.game();
         let mut out = game.snapshot();
         out.extend(self.model_packets(&game));
-        let (tx, rx) = mpsc::channel(2048);
-        self.lock().spectators.push(tx);
+        // A recorder is drained by a file writer, so it gets more slack than a socket.
+        let (tx, rx) = mpsc::channel(if kind == Sub::Recorder { 16384 } else { 2048 });
+        self.subs().push((kind, tx));
         (out, rx)
+    }
+
+    /// Sends a payload (e.g. a chat line) to the subscribers of one kind.
+    pub fn send_to(&self, kind: Sub, payload: &[u8]) {
+        self.subs()
+            .retain(|(k, tx)| *k != kind || tx.try_send(payload.to_vec()).is_ok());
+    }
+
+    pub fn count(&self, kind: Sub) -> usize {
+        self.subs().iter().filter(|(k, _)| *k == kind).count()
+    }
+
+    /// Disconnects every subscriber of one kind.
+    pub fn drop_all(&self, kind: Sub) {
+        self.subs().retain(|(k, _)| *k != kind);
+    }
+}
+
+/// A running broadcast: the rendezvous control channel over the session's feed.
+pub struct Broadcast {
+    feed: Arc<Feed>,
+    /// Commands to send up the rendezvous control connection (accept/deny/ping).
+    control_tx: mpsc::Sender<ClientMsg>,
+    /// JSON chat component + position to show the broadcaster.
+    chat_tx: mpsc::UnboundedSender<(String, i8)>,
+    /// Flipped once by [`close`](Self::close); the rendezvous tasks watch it and exit.
+    closed: watch::Sender<bool>,
+}
+
+impl Broadcast {
+    #[cfg(test)]
+    fn observe(&self, payload: &[u8]) {
+        self.feed.observe(payload);
+    }
+
+    /// The play packets to send a joining spectator before the world snapshot.
+    pub fn spectator_join_sequence(&self) -> Vec<Vec<u8>> {
+        self.feed.join_sequence()
+    }
+
+    /// Snapshots the world and registers a new spectator (see [`Feed::add_sub`]).
+    pub fn add_spectator(&self) -> (Vec<Vec<u8>>, mpsc::Receiver<Vec<u8>>) {
+        self.feed.add_sub(Sub::Spectator)
     }
 
     /// Approve a pending spectator (from a `/bc accept` click).
@@ -229,6 +277,8 @@ impl Broadcast {
             "extra": [
                 { "text": "§a§l[Accept]", "clickEvent": { "action": "run_command", "value": format!("/bc accept {from}") } },
                 { "text": "  §c§l[Deny]", "clickEvent": { "action": "run_command", "value": format!("/bc deny {from}") } },
+                { "text": "  §d§l[Always allow]", "clickEvent": { "action": "run_command", "value": format!("/bc allow {from}") },
+                  "hoverEvent": { "action": "show_text", "value": "§7Accept and add to your watch list" } },
             ]
         })
         .to_string();
@@ -245,12 +295,23 @@ impl Broadcast {
             return; // spectator commands are handled by their own proxy
         }
         let message: String = message.chars().take(100).collect();
-        self.broadcaster_chat(&format!("§d[Watch] §f{name}§7: §f{message}"));
+        let line = format!("§d[Watch] §f{name}§7: §f{message}");
+        self.broadcaster_chat(&line);
+        self.chat_spectators(&line);
+    }
+
+    /// A chat line for every spectator (spectator chat, and `/bc chat` replies).
+    pub fn chat_spectators(&self, text: &str) {
+        let packet = cb::Chat {
+            message: json!({ "text": text }).to_string(),
+            position: 0,
+        };
+        self.feed.send_to(Sub::Spectator, &packet.to_payload());
     }
 
     /// Number of connected spectators.
     pub fn spectator_count(&self) -> usize {
-        self.lock().spectators.len()
+        self.feed.count(Sub::Spectator)
     }
 
     pub fn is_closed(&self) -> bool {
@@ -261,8 +322,27 @@ impl Broadcast {
     /// server (its control tasks exit), so friends no longer see us live.
     pub fn close(&self) {
         self.closed.send_replace(true);
-        self.lock().spectators.clear();
+        self.feed.drop_all(Sub::Spectator);
     }
+}
+
+/// The `watch_list` names (config), who may watch without being asked.
+pub fn watch_list(session: &Session) -> Vec<String> {
+    session
+        .proxy()
+        .config()
+        .get("watch_list")
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect()
+}
+
+fn on_watch_list(session: &Session, name: &str) -> bool {
+    watch_list(session)
+        .iter()
+        .any(|n| n.eq_ignore_ascii_case(name))
 }
 
 /// A Minecraft username: `[A-Za-z0-9_]{1,16}`.
@@ -291,7 +371,6 @@ fn changes_self_equipment(payload: &[u8]) -> bool {
 /// host session per relay). Returns the [`Broadcast`] handle the session feeds.
 pub async fn start(session: &Session, compass_addr: &str) -> Result<Arc<Broadcast>, String> {
     let name = session.username().to_string();
-    let uuid = parse_uuid(session.uuid()).unwrap_or(0);
 
     let stream = compass::connect(compass_addr)
         .await
@@ -323,15 +402,10 @@ pub async fn start(session: &Session, compass_addr: &str) -> Result<Arc<Broadcas
     let (control_tx, mut control_rx) = mpsc::channel::<ClientMsg>(32);
     let (chat_tx, mut chat_rx) = mpsc::unbounded_channel::<(String, i8)>();
     let broadcast = Arc::new(Broadcast {
-        inner: Mutex::new(Inner {
-            spectators: Vec::new(),
-        }),
-        game: session.game_handle(),
-        uuid,
+        feed: session.feed().clone(),
         control_tx,
         chat_tx,
         closed: watch::Sender::new(false),
-        respawned: AtomicBool::new(false),
     });
 
     // Writer task: send control commands (and a keep-alive ping) up to the
@@ -394,6 +468,10 @@ pub async fn start(session: &Session, compass_addr: &str) -> Result<Arc<Broadcas
                 }
             };
             match msg {
+                ServerMsg::JoinRequest { from } if on_watch_list(&loop_session, &from) => {
+                    b.accept(&from);
+                    b.broadcaster_chat(&format!("§d{from} §7(watch list) is joining your game."));
+                }
                 ServerMsg::JoinRequest { from } => b.prompt_join(&from),
                 ServerMsg::StartRelay {
                     token,
@@ -435,15 +513,10 @@ impl Broadcast {
         let (control_tx, _control_rx) = mpsc::channel(8);
         let (chat_tx, chat_rx) = mpsc::unbounded_channel();
         let b = Arc::new(Self {
-            inner: Mutex::new(Inner {
-                spectators: Vec::new(),
-            }),
-            game: Arc::new(Mutex::new(GameState::new())),
-            uuid,
+            feed: Feed::new(uuid),
             control_tx,
             chat_tx,
             closed: watch::Sender::new(false),
-            respawned: AtomicBool::new(false),
         });
         (b, chat_rx)
     }
