@@ -30,6 +30,8 @@ pub struct State {
     pub ranks: rank_tracker::RankTracker,
     pub gametrack: gametrack::Gametrack,
     pub party: Option<party::PartyCapture>,
+    /// The next chat line is a custom Auto GG message (settings menu).
+    pub awaiting_gg_message: bool,
     /// The last `/play` command, for `/rq`.
     pub last_play_command: Option<String>,
 }
@@ -145,8 +147,13 @@ pub fn on_server_packet(s: &Session, packet: &mut ServerPacket) -> bool {
 
     match packet {
         ServerPacket::HeaderFooter(hf) => {
-            changed |= brand_tab_header(hf);
-            changed |= inject_map_into_footer(s, hf);
+            let config = s.proxy().config();
+            if config.flag("tab_branding", true) {
+                changed |= brand_tab_header(hf);
+            }
+            if config.flag("tab_map", true) {
+                changed |= inject_map_into_footer(s, hf);
+            }
         }
         ServerPacket::Plugin(p) if p.channel == "MC|Brand" => {
             p.data = vanilla_brand();
@@ -154,7 +161,9 @@ pub fn on_server_packet(s: &Session, packet: &mut ServerPacket) -> bool {
         }
         // Clients (Lunar, Feather…) detect Hypixel through this Mod API hello and
         // turn off Freelook; an unknown channel is silently ignored instead.
-        ServerPacket::Plugin(p) if p.channel == "hypixel:hello" => {
+        ServerPacket::Plugin(p)
+            if p.channel == "hypixel:hello" && s.proxy().config().flag("hide_mod_api", true) =>
+        {
             p.channel = "jagprox:hello".into();
             changed = true;
         }

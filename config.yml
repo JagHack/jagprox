@@ -25,3 +25,12 @@ stats_telemetry: false
 # Start broadcasting your game automatically on login, so a friend can /watch you
 # without running /bc on each time. Off by default.
 auto_broadcast: false
+# Tell you the rank of each hidden player in your prequeue.
+rank_tracker: true
+# Level and FKDR/KDR/WLR tags in the tab list.
+tab_stats: true
+# "through JagProx!" in the tab list header, and the current map under it.
+tab_branding: true
+tab_map: true
+# Hide Hypixel's Mod API hello so Lunar/Feather keep Freelook on.
+hide_mod_api: true

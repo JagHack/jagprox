@@ -156,7 +156,7 @@ For a comprehensive guide on all features of the Jagprox Launcher, please refer 
   Displays the list of available custom commands.
 
 * `/jsettings` (or `/jagprox settings`)
-  Opens a settings menu: left-click a setting to step it forward, right-click to step back, shift-click to reset it.
+  Opens a settings menu: left-click a setting to step it forward, right-click to step back, shift-click to reset it. The name tag lets you type your own Auto GG message in chat.
 
 * `/alias <add|remove|list> [args]`
   Your own command shortcuts, saved to `aliases.json`. Words after an alias are passed on.

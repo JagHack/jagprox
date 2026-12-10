@@ -134,6 +134,9 @@ pub fn handle(st: &mut State, packet: &mut ServerPacket) -> bool {
 
 /// Tags each player, 150 ms apart (JS `updatePlayerTags`).
 pub async fn update_player_tags(s: &Session, names: Vec<String>, game_key: &str) {
+    if !s.proxy().config().flag("tab_stats", true) {
+        return;
+    }
     log(format!(
         "Updating player tab display for {} players...",
         names.len()

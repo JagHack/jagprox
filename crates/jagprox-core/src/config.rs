@@ -132,6 +132,11 @@ impl Config {
         self.get("stats_telemetry").and_then(|v| v.as_bool()) == Some(true)
     }
 
+    /// A top-level on/off setting, `default` when missing or not a bool.
+    pub fn flag(&self, key: &str, default: bool) -> bool {
+        self.get(key).and_then(|v| v.as_bool()).unwrap_or(default)
+    }
+
     /// Start broadcasting automatically on login (off by default). While it's off,
     /// `/bc on` and `/bc off` show a tip that it can be enabled.
     pub fn auto_broadcast(&self) -> bool {

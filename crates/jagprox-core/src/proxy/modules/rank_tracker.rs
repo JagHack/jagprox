@@ -73,6 +73,10 @@ pub fn rank_label(team: &str) -> Option<&'static str> {
 }
 
 fn announce_pending(ranks: &mut RankTracker, s: &Session) {
+    // Off: keep tracking, so turning it back on mid-prequeue announces everyone.
+    if !s.proxy().config().flag("rank_tracker", true) {
+        return;
+    }
     for p in &mut ranks.players {
         if p.announced || p.uuid.is_none() || p.rank.is_empty() {
             continue;

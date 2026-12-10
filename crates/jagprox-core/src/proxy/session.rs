@@ -503,6 +503,9 @@ fn feed_broadcaster_movement(broadcast: &super::broadcast::Broadcast, frame: &Fr
 
 /// Returns whether the chat message should still go to Hypixel.
 fn on_player_chat(session: &Session, message: &str) -> bool {
+    if settings_menu::take_chat(session, message) {
+        return false;
+    }
     if !message.starts_with('/') {
         return true;
     }

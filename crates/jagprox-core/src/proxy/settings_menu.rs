@@ -18,8 +18,11 @@ const CLOSE_WINDOW_CB: i32 = 0x2E;
 
 /// Vanilla-style servers number their windows 1..=100, so ours never collides.
 const WINDOW: u8 = 127;
-const SIZE: i16 = 36;
-const CLOSE_SLOT: i16 = 31;
+const SIZE: i16 = 45;
+const CLOSE_SLOT: i16 = 40;
+const CUSTOM_GG_SLOT: i16 = 12;
+/// `/ac ` plus the message must fit Hypixel's 100-character chat limit.
+const MAX_GG_LEN: usize = 96;
 
 enum Values {
     Bool,
@@ -59,7 +62,7 @@ const SETTINGS: &[Setting] = &[
         default: 0,
     },
     Setting {
-        slot: 12,
+        slot: 13,
         path: &["auto_gg", "delay"],
         name: "Auto GG Delay",
         about: "How long Auto GG waits after the game ends.",
@@ -68,25 +71,43 @@ const SETTINGS: &[Setting] = &[
         default: 3,
     },
     Setting {
-        slot: 14,
+        slot: 15,
+        path: &["rank_tracker"],
+        name: "Prequeue Ranks",
+        about: "Tells you the rank of each hidden player in your prequeue.",
+        item: 397, // skull
+        values: Values::Bool,
+        default: 1,
+    },
+    Setting {
+        slot: 16,
+        path: &["tab_stats"],
+        name: "Tab Stats",
+        about: "Shows level and FKDR/KDR/WLR tags in the tab list.",
+        item: 340, // book
+        values: Values::Bool,
+        default: 1,
+    },
+    Setting {
+        slot: 19,
         path: &["queue_stats", "bw"],
         name: "Bed Wars Queue Stats",
-        about: "Checks everyone's stats as they join your Bed Wars lobby.",
+        about: "Checks players' stats as they chat in your Bed Wars prequeue, and everyone's when the game starts.",
         item: 355, // bed
         values: Values::Bool,
         default: 1,
     },
     Setting {
-        slot: 15,
+        slot: 20,
         path: &["queue_stats", "skywars"],
         name: "SkyWars Queue Stats",
-        about: "Checks everyone's stats as they join your SkyWars lobby.",
+        about: "Checks everyone's stats when your SkyWars game starts.",
         item: 381, // eye of ender
         values: Values::Bool,
         default: 0,
     },
     Setting {
-        slot: 16,
+        slot: 21,
         path: &["queue_stats", "duels"],
         name: "Duels Queue Stats",
         about: "Checks your opponent's stats when a duel starts.",
@@ -95,7 +116,34 @@ const SETTINGS: &[Setting] = &[
         default: 0,
     },
     Setting {
-        slot: 19,
+        slot: 23,
+        path: &["tab_branding"],
+        name: "Tab Header Branding",
+        about: "Adds \"through JagProx!\" to the tab list header.",
+        item: 323, // sign
+        values: Values::Bool,
+        default: 1,
+    },
+    Setting {
+        slot: 24,
+        path: &["tab_map"],
+        name: "Map in Tab",
+        about: "Shows the current map under the tab list.",
+        item: 395, // map
+        values: Values::Bool,
+        default: 1,
+    },
+    Setting {
+        slot: 25,
+        path: &["hide_mod_api"],
+        name: "Keep Freelook",
+        about: "Hides Hypixel's Mod API hello, which makes Lunar and Feather turn Freelook off.",
+        item: 20, // glass
+        values: Values::Bool,
+        default: 1,
+    },
+    Setting {
+        slot: 28,
         path: &["discord_rpc", "enabled"],
         name: "Discord Rich Presence",
         about: "Shows that you're playing on your Discord profile.",
@@ -104,7 +152,7 @@ const SETTINGS: &[Setting] = &[
         default: 0,
     },
     Setting {
-        slot: 21,
+        slot: 30,
         path: &["auto_broadcast"],
         name: "Auto Broadcast",
         about: "Broadcasts every game so friends can /watch you.",
@@ -113,7 +161,7 @@ const SETTINGS: &[Setting] = &[
         default: 0,
     },
     Setting {
-        slot: 23,
+        slot: 32,
         path: &["stats_telemetry"],
         name: "Stats Telemetry",
         about: "Shares the win counts of players you /sc with the JagProx website.",
@@ -122,7 +170,7 @@ const SETTINGS: &[Setting] = &[
         default: 0,
     },
     Setting {
-        slot: 25,
+        slot: 34,
         path: &["debug_mode"],
         name: "Debug Logging",
         about: "Extra DEBUG lines in the launcher log.",
@@ -162,7 +210,8 @@ impl Setting {
     fn render(&self, s: &Session) -> Vec<u8> {
         let current = self.current(s);
         let on = current == json!(true);
-        let mut lore = vec![format!("§7{}", self.about), String::new()];
+        let mut lore = wrap(self.about);
+        lore.push(String::new());
         if let Values::Bool = self.values {
             lore.push(self.show(&current));
             lore.extend([String::new(), "§eClick §7to toggle".into()]);
@@ -191,6 +240,37 @@ impl Setting {
         };
         item(self.item, 0, &format!("{color}{}", self.name), &lore, on)
     }
+}
+
+/// Gray lore lines of at most ~40 characters; tooltips don't wrap by themselves.
+fn wrap(text: &str) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for word in text.split(' ') {
+        match lines.last_mut() {
+            Some(line) if line.len() + word.len() < 42 => {
+                line.push(' ');
+                line.push_str(word);
+            }
+            _ => lines.push(format!("§7{word}")),
+        }
+    }
+    lines
+}
+
+fn custom_gg_item(s: &Session) -> Vec<u8> {
+    let current = SETTINGS
+        .iter()
+        .find(|x| x.path == ["auto_gg", "message"])
+        .map(|x| x.current(s))
+        .unwrap_or_default();
+    let mut lore = wrap("Type your own Auto GG message in chat.");
+    lore.extend([
+        String::new(),
+        format!("§7Current: §f{}", current.as_str().unwrap_or("gg")),
+        String::new(),
+        "§eClick §7to type one".into(),
+    ]);
+    item(421, 0, "§dCustom Auto GG Message", &lore, false) // name tag
 }
 
 /// A 1.8 item stack with a display name, lore and, if `glint`, the enchanted shine.
@@ -254,6 +334,7 @@ fn refresh(s: &Session) {
         match SETTINGS.iter().find(|x| x.slot == slot) {
             Some(setting) => p.put(&setting.render(s)),
             None if slot == CLOSE_SLOT => p.put(&close),
+            None if slot == CUSTOM_GG_SLOT => p.put(&custom_gg_item(s)),
             None => p.put(&filler),
         }
     }
@@ -293,10 +374,12 @@ pub fn on_client_packet(s: &Session, id: i32, payload: &[u8]) -> bool {
 
 fn click(s: &Session, slot: i16, button: i8, mode: i8) {
     if slot == CLOSE_SLOT && mode == 0 {
-        let mut p = Vec::new();
-        p.varint(CLOSE_WINDOW_CB);
-        p.u8(WINDOW);
-        s.send_to_client(p);
+        return close(s);
+    }
+    if slot == CUSTOM_GG_SLOT && mode == 0 {
+        close(s);
+        s.state().awaiting_gg_message = true;
+        s.chat("§dType your Auto GG message in chat §7(or §fcancel§7).");
         return;
     }
     // Mode 0 is a plain click, 1 a shift-click; drags, number keys, drops and the
@@ -316,6 +399,33 @@ fn click(s: &Session, slot: i16, button: i8, mode: i8) {
         set(s, setting, value);
     }
     refresh(s);
+}
+
+fn close(s: &Session) {
+    let mut p = Vec::new();
+    p.varint(CLOSE_WINDOW_CB);
+    p.u8(WINDOW);
+    s.send_to_client(p);
+}
+
+/// The chat line after "Custom Auto GG Message" becomes the message. Returns true
+/// if it was taken (and must not reach Hypixel); commands still go through.
+pub fn take_chat(s: &Session, message: &str) -> bool {
+    if message.starts_with('/') || !std::mem::take(&mut s.state().awaiting_gg_message) {
+        return false;
+    }
+    let message = message.trim();
+    if message.eq_ignore_ascii_case("cancel") || message.is_empty() {
+        s.chat("§7Auto GG message unchanged.");
+    } else {
+        let message: String = message.chars().take(MAX_GG_LEN).collect();
+        if let Some(setting) = SETTINGS.iter().find(|x| x.path == ["auto_gg", "message"]) {
+            set(s, setting, json!(message));
+        }
+        s.chat(&format!("§aAuto GG will now say §f{message}"));
+    }
+    open(s);
+    true
 }
 
 /// The value `by` steps from `current`, wrapping; an unknown value starts at an end.
@@ -382,7 +492,7 @@ mod tests {
         );
         assert!(r.is_empty());
         for (i, a) in SETTINGS.iter().enumerate() {
-            assert!(a.slot < SIZE && a.slot != CLOSE_SLOT);
+            assert!(a.slot < SIZE && a.slot != CLOSE_SLOT && a.slot != CUSTOM_GG_SLOT);
             assert!(SETTINGS[i + 1..].iter().all(|b| b.slot != a.slot));
             assert!(a.default < a.values().len());
         }
@@ -403,5 +513,17 @@ mod tests {
         let gg = &SETTINGS[0];
         click(&s, gg.slot, 1, 0);
         assert_eq!(gg.current(&s), json!(true));
+    }
+
+    #[tokio::test]
+    async fn custom_gg_message_is_the_next_chat_line() {
+        let (s, _rx) = Session::for_test("Tester");
+        let message = &SETTINGS[1];
+        assert!(!take_chat(&s, "hello"), "nothing pending: normal chat");
+        click(&s, CUSTOM_GG_SLOT, 0, 0);
+        assert!(!take_chat(&s, "/p list"), "commands still go through");
+        assert!(take_chat(&s, "  gg ez wp  "));
+        assert_eq!(message.current(&s), json!("gg ez wp"));
+        assert!(!take_chat(&s, "hello"), "only one line is taken");
     }
 }
