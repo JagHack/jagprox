@@ -170,7 +170,7 @@ pub fn handle(s: &Session, message: &str) -> bool {
             watch_command(s, args);
             true
         }
-        "replay" | "replays" => {
+        "jreplay" | "jreplays" => {
             replay_command(s, args);
             true
         }
@@ -356,7 +356,7 @@ fn watch_command(s: &Session, args: Vec<String>) {
     );
 }
 
-/// `/replay <id>`: reconnect into a recorded game. Without an id: where to find them.
+/// `/jreplay <id>`: reconnect into a recorded game. Without an id: where to find them.
 fn replay_command(s: &Session, args: Vec<String>) {
     let Some(id) = args.first() else {
         let recording = if s.proxy().config().flag("record_games", false) {
@@ -375,7 +375,7 @@ fn replay_command(s: &Session, args: Vec<String>) {
             .to_string(),
             0,
         );
-        s.chat("§7Watch one with §f/replay <id>§7.");
+        s.chat("§7Watch one with §f/jreplay <id>§7.");
         return;
     };
     if !(4..=16).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
@@ -977,7 +977,7 @@ fn help(s: &Session) {
             "Private notes about players, shown when they're in your lobby.",
         ),
         (
-            "/replay [id]".into(),
+            "/jreplay [id]".into(),
             "Watches a recorded game (turn on Record Games in /jsettings).",
         ),
         (

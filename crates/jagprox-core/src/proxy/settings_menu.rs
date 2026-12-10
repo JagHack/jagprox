@@ -240,7 +240,7 @@ const SETTINGS: &[Setting] = &[
         34,
         &["record_games"],
         "Record Games",
-        "Records your games and uploads them to the JagProx website for 30 days, so anyone can /replay them.",
+        "Records your games and uploads them to the JagProx website for 30 days, so anyone can /jreplay them.",
         84,
         false,
     ),

@@ -161,7 +161,7 @@ For a comprehensive guide on all features of the Jagprox Launcher, please refer 
 * `/note <player> [text] | remove <player> | list`
   Private notes about players. They show up when that player is in your lobby, in game stats, and when you click their name.
 
-* `/replay [id]`
+* `/jreplay [id]`
   Watch a recorded game: reconnect and you float around it, with `/pause`, `/skip 30`, `/back 10`, `/speed 2`, `/tp`, `/restart` and `/leave` (or the clickable controls). Turn on **Record Games** in `/jsettings` to record yours; they're uploaded, kept for 30 days and searchable at [jagprox.jaghack.com/replays](https://jagprox.jaghack.com/replays).
 
 * `/bc allow|disallow <player>`, `/bc list`, `/bc chat <message>`

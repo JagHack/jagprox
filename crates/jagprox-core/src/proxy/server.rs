@@ -139,7 +139,7 @@ impl Proxy {
         *self.spectate.lock().unwrap_or_else(|e| e.into_inner()) = target;
     }
 
-    /// Makes the next login watch a replay (`/replay <id>`).
+    /// Makes the next login watch a replay (`/jreplay <id>`).
     pub fn set_replay(&self, id: Option<String>) {
         *self.replay.lock().unwrap_or_else(|e| e.into_inner()) = id;
     }

@@ -7,7 +7,7 @@
 //! a game is a few MB. Finished games are uploaded to the JagProx backend, which
 //! keeps them 30 days and lists them on the website.
 //!
-//! `/replay <id>` makes the next login play that file back: the proxy is the
+//! `/jreplay <id>` makes the next login play that file back: the proxy is the
 //! server, so the viewer floats around the recorded world and controls playback
 //! with chat commands (`/pause`, `/skip 30`, `/speed 2`, …).
 //!
@@ -213,8 +213,8 @@ async fn record(
             "text": format!("{CHAT_PREFIX}§7Replay saved: "),
             "extra": [
                 {
-                    "text": format!("§d§l[/replay {id}]"),
-                    "clickEvent": { "action": "suggest_command", "value": format!("/replay {id}") },
+                    "text": format!("§d§l[/jreplay {id}]"),
+                    "clickEvent": { "action": "suggest_command", "value": format!("/jreplay {id}") },
                     "hoverEvent": { "action": "show_text", "value": "§7Click to put it in chat" },
                 },
                 {
@@ -661,7 +661,7 @@ impl<'a> Playback<'a> {
                     .await;
                 return Ok(false);
             }
-            "controls" | "help" | "replay" => self.controls(writer).await?,
+            "controls" | "help" | "jreplay" | "jreplays" => self.controls(writer).await?,
             _ => {
                 self.chat(writer, "§cThat isn't a replay command.").await?;
                 self.controls(writer).await?;
