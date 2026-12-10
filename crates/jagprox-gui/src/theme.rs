@@ -26,6 +26,8 @@ fn card_shadow() -> egui::epaint::Shadow {
 }
 
 pub fn apply(ctx: &egui::Context) {
+    // Pin dark: egui follows the OS theme by default and set_visuals only styles the active one.
+    ctx.set_theme(egui::Theme::Dark);
     let mut v = egui::Visuals::dark();
     v.panel_fill = BG;
     v.window_fill = SURFACE;
