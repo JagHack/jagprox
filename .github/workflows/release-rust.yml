@@ -36,6 +36,12 @@ jobs:
             echo "::error::Tag ${GITHUB_REF_NAME} doesn't match Cargo.toml version $version"
             exit 1
           fi
+          # Fail before building anything if the release has no changelog entry.
+          awk -v h="## [$version]" '/^## \[/ { p = index($0, h) == 1; next } p' CHANGELOG.md > changes.md
+          if [ "${GITHUB_REF_TYPE}" = tag ] && ! grep -q '[^[:space:]]' changes.md; then
+            echo "::error::CHANGELOG.md has no entry for $version"
+            exit 1
+          fi
 
   cli-linux:
     needs: version
@@ -303,6 +309,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sed "s/@VERSION@/$V/g" packaging/release-notes.md > notes.md
+          awk -v h="## [$V]" '/^## \[/ { p = index($0, h) == 1; next } p' CHANGELOG.md > changes.md
+          sed -e "s/@VERSION@/$V/g" -e '/^@CHANGES@$/{r changes.md' -e 'd}' packaging/release-notes.md > notes.md
           pre=""; case "$V" in *-*) pre="--prerelease";; esac
           gh release create "v$V" dist/* aur/PKGBUILD packaging/install.sh --draft $pre --title "JagProx $V" --notes-file notes.md

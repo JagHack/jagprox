@@ -6,6 +6,8 @@
 
 JagProx is a powerful, local Hypixel proxy that enhances your gameplay experience by adding custom quality-of-life features, advanced statistical analysis, and powerful automation tools directly to your Minecraft client, all managed through a sleek desktop launcher or the `jagprox` command. Since 3.0 it is written in Rust: a ~10 MB download instead of ~150 MB, a fraction of the memory, and it runs on Windows, macOS and Linux.
 
+See what changed in each release in the [changelog](CHANGELOG.md).
+
 ---
 
 # Join the [Discord](https://discord.gg/ZQ46u4NhVt)!
@@ -188,6 +190,8 @@ For a comprehensive guide on all features of the Jagprox Launcher, please refer 
 ## Contributing
 
 Contributions are welcome and have already been made! Huge shoutout to Yanice and TheMackabu for helping me with some stuff. If you have ideas for new features or find bugs, feel free to open an issue or submit a pull request on the GitHub repository.
+
+If your change is something users will notice, add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md).
 
 ---
 

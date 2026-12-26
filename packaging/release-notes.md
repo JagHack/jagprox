@@ -1,5 +1,8 @@
 JagProx @VERSION@
 
+## What's new
+@CHANGES@
+
 ## Install
 
 | System | Download | `jagprox` command |
