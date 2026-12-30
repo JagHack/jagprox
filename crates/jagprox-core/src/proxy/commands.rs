@@ -103,6 +103,10 @@ pub fn handle(s: &Session, message: &str) -> bool {
             quick_queue(s, &args);
             true
         }
+        "calc" => {
+            calc(s, &args.join(" "));
+            true
+        }
         "goal" => run(Box::pin(async move { goal(&s2, args).await })),
         "superf" => run(Box::pin(async move { super_friend(&s2, args).await })),
         "psc" => {
@@ -933,6 +937,10 @@ fn help(s: &Session) {
             "/psc [game]".into(),
             "Runs a stat check for all party members.",
         ),
+        (
+            "/calc <expression>".into(),
+            "Calculates, e.g. /calc (2+3)*4. Knows + - * / % ^ and brackets.",
+        ),
         ("/rq".into(), "Re-queues your last played game."),
         (
             "/alert <add|remove|list> [player]".into(),
@@ -1015,6 +1023,18 @@ fn help(s: &Session) {
     let mut message = message.trim_end().to_string();
     message.push_str(&format!("\n§r\n{DIVIDER}"));
     s.chat(&message);
+}
+
+/// `/calc <expression>`: answers in your own chat only.
+fn calc(s: &Session, expression: &str) {
+    if expression.is_empty() {
+        s.chat("§cUsage: /calc <expression>");
+        return;
+    }
+    match crate::calc::answer(expression) {
+        Ok(answer) => s.chat(&format!("§d{expression} §8= §f{answer}")),
+        Err(e) => s.chat(&format!("§c{e}")),
+    }
 }
 
 /// The launcher owns the Discord connection; it's told through an event.

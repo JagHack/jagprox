@@ -4,6 +4,7 @@ pub mod account;
 pub mod aliases;
 pub mod api;
 pub mod cache;
+pub mod calc;
 pub mod chat_parsers;
 pub mod config;
 pub mod constants;

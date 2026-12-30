@@ -139,6 +139,10 @@ For a comprehensive guide on all features of the Jagprox Launcher, please refer 
 * `/psc [gamemode]`
   Fetch and display stats for everyone in your current party.
 
+* `/calc <expression>`
+  Calculates, with `+ - * / % ^` (`%` is the remainder), brackets and decimals. Only you see the answer.
+  *Example:* `/calc (2+3)*4`
+
 * `/rq`
   Re-queues the last `/play` command you used.
 
