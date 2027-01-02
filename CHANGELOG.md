@@ -9,6 +9,13 @@ When you bump the version, rename **Unreleased** to the new version and date:
 the release workflow refuses a tag with no entry here and copies the entry into
 the GitHub release notes.
 
+## [3.10.1] - 2027-01-02
+
+### Fixed
+- Bed Wars Duels never auto stat-checked: its start banner says "destroy the enemy
+  bed" (singular, one bed) but the trigger only matched the plural "beds", so the
+  whole queue-stats flow (/who and the opponent check) never ran.
+
 ## [3.10.0] - 2027-01-02
 
 ### Added

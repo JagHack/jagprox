@@ -6,7 +6,8 @@ pub const DEFAULT_PROXY_PORT: u16 = 2107;
 
 /// Chat lines Hypixel prints when a match actually begins (after the pre-game lobby).
 pub const GAME_START_MESSAGES: &[&str] = &[
-    "Protect your bed and destroy the enemy beds.",
+    // Singular in Bed Wars Duels ("enemy bed."), plural in regular Bed Wars; prefix matches both.
+    "Protect your bed and destroy the enemy bed",
     "Eliminate your opponents!",
     "Gather resources and equipment on your",
 ];
@@ -845,6 +846,20 @@ fn roman(mut n: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bed_wars_start_message_matches_duels_and_normal() {
+        // Regular Bed Wars says "beds.", Bed Wars Duels says "bed." — both must trigger.
+        for banner in [
+            "Protect your bed and destroy the enemy beds.",
+            "Protect your bed and destroy the enemy bed.",
+        ] {
+            assert!(
+                GAME_START_MESSAGES.iter().any(|m| banner.contains(m)),
+                "no start message matched {banner:?}"
+            );
+        }
+    }
 
     #[test]
     fn aliases_are_unique() {
