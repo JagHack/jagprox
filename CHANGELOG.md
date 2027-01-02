@@ -11,6 +11,8 @@ the GitHub release notes.
 
 ## [Unreleased]
 
+## [3.9.0] - 2027-01-02
+
 ### Added
 - `/calc <expression>` calculates in chat, e.g. `/calc (2+3)*4`. It knows
   `+ - * / % ^`, brackets and decimals.
