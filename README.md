@@ -139,6 +139,9 @@ For a comprehensive guide on all features of the Jagprox Launcher, please refer 
 * `/psc [gamemode]`
   Fetch and display stats for everyone in your current party.
 
+* `/divisions`
+  Opens your top 5 Duels titles with your leaderboard `#` on each. Hypixel's API doesn't have the `#`, so JagProx reads it from your chat: select a title with its `#` shown and send one message. Positions are saved per Minecraft account in your JagProx account.
+
 * `/calc <expression>`
   Calculates, with `+ - * / % ^` (`%` is the remainder), brackets and decimals. Only you see the answer.
   *Example:* `/calc (2+3)*4`

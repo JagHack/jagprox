@@ -16,6 +16,7 @@ use mcproto::packets::{Packet, vanilla_brand};
 use serde_json::{Value, json};
 
 use super::ProxyEvent;
+use super::divisions;
 use super::session::Session;
 use crate::formatter;
 use crate::nicknames::{replace_names_in_component, replace_names_in_text};
@@ -32,6 +33,10 @@ pub struct State {
     pub party: Option<party::PartyCapture>,
     /// The open settings menu page: `None` is the main page, else (list, page).
     pub menu: Option<(usize, usize)>,
+    /// The items of a read-only page shown instead of the settings menu.
+    pub page: Option<Vec<Vec<u8>>>,
+    /// The Duels title position last saved, so each one is only sent once.
+    pub division_position: Option<(&'static str, u32)>,
     /// A command the next chat line completes (the menu's Add / custom message).
     pub chat_prompt: Option<String>,
     /// The last `/play` command, for `/rq`.
@@ -177,6 +182,11 @@ pub fn on_server_packet(s: &Session, packet: &mut ServerPacket) -> bool {
 /// Nicknames in chat, the launcher's chat mirror and game results.
 fn on_chat(s: &Session, chat: &mut ChatMessage, nicknames: &crate::nicknames::Nicknames) -> bool {
     let mut changed = false;
+    if chat.packet.position != 2
+        && let Some(clean) = &chat.clean
+    {
+        divisions::on_chat(s, clean);
+    }
     match &mut chat.json {
         None => {
             crate::log::debug("Non-JSON chat message, passing through.");

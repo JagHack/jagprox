@@ -7,7 +7,7 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use crate::api::{ApiError, Head, Hypixel, MojangProfile, OnlineStatus, PlayerData};
-use crate::constants::{self, GameInfo};
+use crate::constants::{self, DuelsTitle, GameInfo};
 use crate::formatter::{format_rank, player_name_color};
 use crate::js::{field, pad_end, pad_start, to_fixed, to_locale};
 use crate::nicknames::Nicknames;
@@ -338,32 +338,48 @@ pub async fn spread(h: &Hypixel, uuid: &str, name: Option<&str>) -> ReportResult
     Ok(lines)
 }
 
-/// `/jtitles`: the Duels title per mode (50+ wins).
-pub async fn jtitles(h: &Hypixel, uuid: &str, display_name: &str) -> ReportResult<Vec<String>> {
+/// A player's Duels titles, best first.
+pub async fn duels_titles(
+    h: &Hypixel,
+    uuid: &str,
+    display_name: &str,
+) -> ReportResult<Vec<DuelsTitle>> {
     let player = duels_stats(h, uuid, || {
         format!("§cCould not fetch Duels stats for {display_name}.")
     })
     .await?;
-    let d = player.pointer("/stats/Duels");
-
-    let titles: Vec<(&str, String)> = constants::DUELS_STATS
-        .iter()
-        .filter_map(|(mode, prefix)| {
-            let (division, roman) = constants::duels_title(field(d, &format!("{prefix}_wins")))?;
-            let mut name = division.name.to_string();
-            name[..1].make_ascii_uppercase();
-            Some((*mode, format!("{}{name} {roman}", division.color)))
-        })
-        .collect();
+    let titles = best_titles(player.pointer("/stats/Duels"));
     if titles.is_empty() {
         return Err(ReportError::line(format!(
-            "§c{display_name} doesn't have any Duels titles yet (minimum 50 wins in a mode)."
+            "§c{display_name} doesn't have any Duels titles yet."
         )));
     }
+    Ok(titles)
+}
 
+fn best_titles(duels: Option<&Value>) -> Vec<DuelsTitle> {
+    let mut titles: Vec<DuelsTitle> = constants::DUELS_TITLE_MODES
+        .iter()
+        .filter_map(|mode| {
+            // Absent stats count as 0.
+            let wins = mode.stats.iter().map(|key| field(duels, key)).sum();
+            DuelsTitle::new(mode, wins)
+        })
+        .collect();
+    titles.sort_by(|a, b| {
+        (b.division.wins, b.level)
+            .cmp(&(a.division.wins, a.level))
+            .then(b.wins.total_cmp(&a.wins))
+    });
+    titles
+}
+
+/// `/jtitles`: every Duels title, best first.
+pub async fn jtitles(h: &Hypixel, uuid: &str, display_name: &str) -> ReportResult<Vec<String>> {
+    let titles = duels_titles(h, uuid, display_name).await?;
     let width = titles
         .iter()
-        .map(|t| t.0.chars().count())
+        .map(|t| t.mode.name.chars().count())
         .max()
         .unwrap_or(0);
     let mut lines = vec![
@@ -373,7 +389,7 @@ pub async fn jtitles(h: &Hypixel, uuid: &str, display_name: &str) -> ReportResul
     lines.extend(
         titles
             .iter()
-            .map(|(mode, title)| format!("  §5{} §8: {title}", pad_end(mode, width))),
+            .map(|t| format!("  §5{} §8: {}", pad_end(t.mode.name, width), t.tier())),
     );
     lines.push(DIVIDER.into());
     Ok(lines)
@@ -512,6 +528,32 @@ pub fn gametrack_log(log: &Value) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn best_titles_add_up_modes_and_rank_by_tier_not_wins() {
+        let duels = serde_json::json!({
+            "wins": 151746, "classic_duel_wins": 50000, "blitz_duel_wins": 35585,
+            "sw_duel_wins": 19247, "sw_doubles_wins": 7630,
+            "op_duel_wins": 3930, "op_doubles_wins": 840,
+            "bridge_duel_wins": 1913, "bridge_doubles_wins": 1523, "quake_duel_wins": 3,
+        });
+        let titles: Vec<String> = best_titles(Some(&duels))
+            .iter()
+            .map(DuelsTitle::full)
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                "§d§lDIVINE III",
+                "§d§lClassic DIVINE",
+                "§b§lBlitz CELESTIAL III",
+                "§b§lSkyWars CELESTIAL",
+                "§e§lBridge Grandmaster II", // fewer wins than OP, but a higher tier
+                "§4§lOP Legend V",
+            ]
+        );
+        assert!(best_titles(None).is_empty());
+    }
 
     #[test]
     fn clean_rank_prefix_matches_node() {

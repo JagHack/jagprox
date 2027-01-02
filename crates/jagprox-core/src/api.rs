@@ -250,6 +250,25 @@ impl Backend {
         self.get("/gametrack/log").await
     }
 
+    /// The saved Duels title positions of a Minecraft account:
+    /// `{ positions: { "Classic": { position, seen_at } } }`.
+    pub async fn division_positions(&self, mc_uuid: &str) -> ApiResult<Value> {
+        self.get(&format!("/divisions/{mc_uuid}")).await
+    }
+
+    pub async fn save_division_position(
+        &self,
+        mc_uuid: &str,
+        mode: &str,
+        position: u32,
+    ) -> ApiResult<Value> {
+        self.post(
+            &format!("/divisions/{mc_uuid}"),
+            &json!({ "mode": mode, "position": position }),
+        )
+        .await
+    }
+
     pub async fn link_challenge(&self) -> ApiResult<Value> {
         self.post("/link/challenge", &json!({})).await
     }

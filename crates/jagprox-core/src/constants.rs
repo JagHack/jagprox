@@ -544,95 +544,95 @@ pub const QUICK_QUEUE: &[(&str, &str, &str)] = &[
 /// A Duels title tier: wins needed for division I, number of divisions, wins per division.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Division {
+    /// As Hypixel writes it.
     pub name: &'static str,
     pub wins: u32,
     pub levels: u32,
     pub step: u32,
+    /// Color, and bold from Legend up.
     pub color: &'static str,
 }
 
 /// Duels title tiers, lowest first (the title lookup depends on this order).
 pub const DUELS_DIVISIONS: &[Division] = &[
     Division {
-        name: "rookie",
+        name: "Rookie",
         wins: 50,
         levels: 5,
         step: 10,
-        color: "§8",
+        color: "§7",
     },
     Division {
-        name: "iron",
+        name: "Iron",
         wins: 100,
         levels: 5,
         step: 30,
         color: "§f",
     },
     Division {
-        name: "gold",
+        name: "Gold",
         wins: 250,
         levels: 5,
         step: 50,
         color: "§6",
     },
     Division {
-        name: "diamond",
+        name: "Diamond",
         wins: 500,
         levels: 5,
         step: 100,
-        color: "§b",
+        color: "§3",
     },
     Division {
-        name: "master",
+        name: "Master",
         wins: 1000,
         levels: 5,
         step: 200,
         color: "§2",
     },
     Division {
-        name: "legend",
+        name: "Legend",
         wins: 2000,
         levels: 5,
         step: 600,
-        color: "§4",
+        color: "§4§l",
     },
     Division {
-        name: "grandmaster",
+        name: "Grandmaster",
         wins: 5000,
         levels: 5,
         step: 1000,
-        color: "§e",
+        color: "§e§l",
     },
     Division {
-        name: "godlike",
+        name: "Godlike",
         wins: 10000,
         levels: 5,
         step: 3000,
-        color: "§5",
+        color: "§5§l",
     },
     Division {
-        name: "celestial",
+        name: "CELESTIAL",
         wins: 25000,
         levels: 5,
         step: 5000,
-        color: "§3",
+        color: "§b§l",
     },
     Division {
-        name: "divine",
+        name: "DIVINE",
         wins: 50000,
         levels: 5,
         step: 10000,
-        color: "§d",
+        color: "§d§l",
     },
     Division {
-        name: "ascended",
+        name: "ASCENDED",
         wins: 100000,
-        levels: 5,
-        step: 20000,
-        color: "§c",
+        levels: 50,
+        step: 10000,
+        color: "§c§l",
     },
 ];
-
-pub const ROMAN_NUMERALS: &[&str] = &["I", "II", "III", "IV", "V"];
 
 /// `/playercount <mode>` names to `/counts` DUELS mode keys.
 pub const DUELS_PLAYER_COUNTS: &[(&str, &str)] = &[
@@ -688,7 +688,7 @@ pub const DUELS_PLAYER_COUNTS: &[(&str, &str)] = &[
     ("meetup", "DUELS_UHC_MEETUP"),
 ];
 
-/// Duels sub-mode display names to their stat key prefix (`/spread`, `/jtitles`).
+/// Duels sub-mode display names to their stat key prefix (`/spread`).
 pub const DUELS_STATS: &[(&str, &str)] = &[
     ("Bed Wars Duel", "bedwars_two_one_duels"),
     ("Bed Rush Duel", "bedwars_two_one_duels_rush"),
@@ -725,18 +725,121 @@ pub const DUELS_STATS: &[(&str, &str)] = &[
     ("SkyWars Teams", "sw_four"),
 ];
 
-/// Duels title for `wins` in one mode: `(tier, roman division)`, or `None` below 50 wins.
-pub fn duels_title(wins: f64) -> Option<(&'static Division, &'static str)> {
-    let mut best = None;
-    for division in DUELS_DIVISIONS {
-        if wins >= f64::from(division.wins) {
-            let index =
-                ((wins - f64::from(division.wins)) / f64::from(division.step)).floor() as usize;
-            let index = index.min(division.levels as usize - 1);
-            best = Some((division, ROMAN_NUMERALS[index]));
+/// A game with its own Duels title; the wins of all its modes count towards it.
+#[derive(Debug, PartialEq)]
+pub struct DuelsTitleMode {
+    /// As Hypixel writes it in the title, except `Overall`, which has no name there.
+    pub name: &'static str,
+    pub stats: &'static [&'static str],
+    /// How many wins a tier takes, relative to [`DUELS_DIVISIONS`].
+    pub scale: f64,
+    /// Item id and damage in the `/divisions` menu.
+    pub item: (i16, i16),
+}
+
+const fn title_mode(
+    name: &'static str,
+    stats: &'static [&'static str],
+    scale: f64,
+    item: (i16, i16),
+) -> DuelsTitleMode {
+    DuelsTitleMode {
+        name,
+        stats,
+        scale,
+        item,
+    }
+}
+
+pub const OVERALL: &str = "Overall";
+
+#[rustfmt::skip]
+pub const DUELS_TITLE_MODES: &[DuelsTitleMode] = &[
+    title_mode(OVERALL, &["wins"], 2.0, (399, 0)),
+    title_mode("Bed Wars", &["bedwars_two_one_duels_wins", "bedwars_two_one_duels_rush_wins"], 1.0, (355, 0)),
+    title_mode("Blitz", &["blitz_duel_wins"], 1.0, (276, 0)),
+    title_mode("Bow", &["bow_duel_wins"], 1.0, (261, 0)),
+    title_mode("Boxing", &["boxing_duel_wins"], 0.5, (350, 0)),
+    title_mode("Bridge", &["bridge_duel_wins", "bridge_doubles_wins", "bridge_threes_wins", "bridge_four_wins",
+        "bridge_2v2v2v2_wins", "bridge_3v3v3v3_wins", "capture_threes_wins"], 0.5, (159, 11)),
+    title_mode("Classic", &["classic_duel_wins", "classic_doubles_wins"], 1.0, (346, 0)),
+    title_mode("Combo", &["combo_duel_wins"], 1.0, (353, 0)),
+    title_mode("Duel Arena", &["duel_arena_wins"], 1.0, (267, 0)),
+    title_mode("Mega Walls", &["mw_duel_wins", "mw_doubles_wins", "mw_four_wins"], 0.5, (88, 0)),
+    title_mode("NoDebuff", &["potion_duel_wins"], 0.5, (373, 16421)),
+    title_mode("OP", &["op_duel_wins", "op_doubles_wins"], 1.0, (311, 0)),
+    title_mode("Parkour", &["parkour_eight_wins"], 0.5, (288, 0)),
+    title_mode("Quakecraft", &["quake_duel_wins"], 1.0, (401, 0)),
+    title_mode("SkyWars", &["sw_duel_wins", "sw_doubles_wins", "sw_four_wins"], 1.0, (381, 0)),
+    title_mode("Spleef", &["spleef_duel_wins", "bowspleef_duel_wins"], 1.0, (277, 0)),
+    title_mode("Sumo", &["sumo_duel_wins"], 1.0, (341, 0)),
+    title_mode("UHC", &["uhc_duel_wins", "uhc_doubles_wins", "uhc_four_wins", "uhc_meetup_wins"], 1.0, (322, 0)),
+];
+
+/// A player's Duels title in one game.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DuelsTitle {
+    pub mode: &'static DuelsTitleMode,
+    pub division: &'static Division,
+    /// 1 is the first level, which Hypixel writes without a numeral.
+    pub level: u32,
+    pub wins: f64,
+}
+
+impl DuelsTitle {
+    /// `None` below Rookie.
+    pub fn new(mode: &'static DuelsTitleMode, wins: f64) -> Option<Self> {
+        let scaled = wins / mode.scale;
+        let division = DUELS_DIVISIONS
+            .iter()
+            .rfind(|d| scaled >= f64::from(d.wins))?;
+        let level = ((scaled - f64::from(division.wins)) / f64::from(division.step)) as u32 + 1;
+        Some(Self {
+            mode,
+            division,
+            level: level.min(division.levels),
+            wins,
+        })
+    }
+
+    /// `§b§lCELESTIAL III`, without the game.
+    pub fn tier(&self) -> String {
+        let Division { name, color, .. } = self.division;
+        match self.level {
+            1 => format!("{color}{name}"),
+            n => format!("{color}{name} {}", roman(n)),
         }
     }
-    best
+
+    /// `§b§lBlitz CELESTIAL III`, as Hypixel shows it.
+    pub fn full(&self) -> String {
+        let color = self.division.color;
+        let tier = self.tier();
+        match self.mode.name {
+            OVERALL => tier,
+            mode => format!("{color}{mode} {}", &tier[color.len()..]),
+        }
+    }
+}
+
+/// 1..=50 as a Roman numeral.
+fn roman(mut n: u32) -> String {
+    let mut out = String::new();
+    for (value, digits) in [
+        (50, "L"),
+        (40, "XL"),
+        (10, "X"),
+        (9, "IX"),
+        (5, "V"),
+        (4, "IV"),
+        (1, "I"),
+    ] {
+        while n >= value {
+            out.push_str(digits);
+            n -= value;
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -779,14 +882,23 @@ mod tests {
 
     #[test]
     fn duels_titles() {
-        assert_eq!(duels_title(49.0), None);
-        let (d, roman) = duels_title(50.0).unwrap();
-        assert_eq!((d.name, roman), ("rookie", "I"));
-        let (d, roman) = duels_title(95.0).unwrap();
-        assert_eq!((d.name, roman), ("rookie", "V"));
-        let (d, roman) = duels_title(1450.0).unwrap();
-        assert_eq!((d.name, roman), ("master", "III"));
-        let (d, roman) = duels_title(10_000_000.0).unwrap();
-        assert_eq!((d.name, roman), ("ascended", "V"));
+        // Real players: their wins and the title Hypixel (or Statsify) showed for them.
+        for (mode, wins, expected) in [
+            ("Overall", 151_746.0, "§d§lDIVINE III"),
+            ("Overall", 20_957.0, "§5§lGodlike"),
+            ("Classic", 50_000.0, "§d§lClassic DIVINE"),
+            ("Blitz", 35_585.0, "§b§lBlitz CELESTIAL III"),
+            ("Bridge", 4_245.0, "§e§lBridge Grandmaster IV"),
+            ("Boxing", 673.0, "§2Boxing Master II"),
+            ("Bed Wars", 3_948.0, "§4§lBed Wars Legend IV"),
+            ("NoDebuff", 146.0, "§6NoDebuff Gold"),
+            ("Sumo", 149_306.0, "§c§lSumo ASCENDED V"),
+            ("Sumo", 10_000_000.0, "§c§lSumo ASCENDED L"),
+        ] {
+            let mode = DUELS_TITLE_MODES.iter().find(|m| m.name == mode).unwrap();
+            assert_eq!(DuelsTitle::new(mode, wins).unwrap().full(), expected);
+        }
+        assert_eq!(DuelsTitle::new(&DUELS_TITLE_MODES[0], 99.0), None);
+        assert_eq!([roman(4), roman(19), roman(48)], ["IV", "XIX", "XLVIII"]);
     }
 }

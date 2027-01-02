@@ -14,6 +14,17 @@ the GitHub release notes.
 ### Added
 - `/calc <expression>` calculates in chat, e.g. `/calc (2+3)*4`. It knows
   `+ - * / % ^`, brackets and decimals.
+- `/divisions` opens your top 5 Duels titles, like the list Hypixel removed, with
+  your `#` on each. Select a title with its `#` shown and chat once to save that
+  position; it's kept in your JagProx account.
+
+### Changed
+- `/jtitles` shows one title per game, as Hypixel does, instead of one per mode
+  (Bridge Duel, Bridge Doubles, …), sorted best first, and includes your overall title.
+
+### Fixed
+- `/jtitles` showed titles that were too low in Bridge, Boxing, Mega Walls, NoDebuff
+  and Parkour, which need half the wins, and stopped at Ascended V.
 
 ## [3.8.0] - 2026-12-26
 

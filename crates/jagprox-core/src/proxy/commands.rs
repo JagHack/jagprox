@@ -8,6 +8,7 @@ use mcproto::packets::{Packet, clientbound as cb};
 
 use super::ProxyEvent;
 use super::broadcast;
+use super::divisions;
 use super::lookups;
 use super::modules::party;
 use super::session::Session;
@@ -78,6 +79,10 @@ pub fn handle(s: &Session, message: &str) -> bool {
     match base.as_str() {
         "statcheck" => run(Box::pin(async move { statcheck(&s2, args).await })),
         "jtitles" => run(Box::pin(async move { jtitles(&s2, args).await })),
+        "divisions" => run(Box::pin(async move {
+            divisions::open(&s2).await;
+            Ok(())
+        })),
         "playercount" => run(Box::pin(async move { playercount(&s2, args).await })),
         // `/status online|busy|away|offline` is Hypixel's own command.
         "status"
@@ -974,6 +979,10 @@ fn help(s: &Session) {
         (
             "/jtitles [player]".into(),
             "Shows Duels mode-specific titles for you or another player.",
+        ),
+        (
+            "/divisions".into(),
+            "Opens your top 5 Duels titles with your # on each. Show a title's # in chat once to save it.",
         ),
         (
             "/leaderboard <game> <type>".into(),

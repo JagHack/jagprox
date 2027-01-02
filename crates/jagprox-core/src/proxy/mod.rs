@@ -3,6 +3,7 @@
 
 pub mod broadcast;
 mod commands;
+mod divisions;
 mod lookups;
 pub mod modules;
 mod replay;

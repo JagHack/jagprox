@@ -19,8 +19,8 @@ const CLOSE_WINDOW_CB: i32 = 0x2E;
 
 /// Vanilla-style servers number their windows 1..=100, so ours never collides.
 const WINDOW: u8 = 127;
-const SIZE: i16 = 54;
-const CLOSE_SLOT: i16 = 49;
+pub const SIZE: i16 = 54;
+pub const CLOSE_SLOT: i16 = 49;
 const CUSTOM_GG_SLOT: i16 = 12;
 /// `/ac ` plus the message must fit Hypixel's 100-character chat limit.
 const MAX_GG_LEN: usize = 96;
@@ -526,7 +526,7 @@ fn list_button(s: &Session, list: &List, index: usize) -> Vec<u8> {
 
 /// A 1.8 item stack with a display name, lore, if `glint` the enchanted shine, and
 /// for a player head (397:3) its owner.
-fn item(
+pub fn item(
     id: i16,
     damage: i16,
     name: &str,
@@ -579,12 +579,36 @@ pub fn open(s: &Session) {
     show(s);
 }
 
+/// Opens a read-only page: `items` by slot, around them the filler and a close button.
+pub fn open_page(s: &Session, title: &str, items: Vec<(i16, Vec<u8>)>) {
+    let mut page = vec![filler(); SIZE as usize];
+    page[CLOSE_SLOT as usize] = close_item();
+    for (slot, item) in items {
+        page[slot as usize] = item;
+    }
+    s.state().page = Some(page);
+    open_window(s, title);
+}
+
+fn filler() -> Vec<u8> {
+    item(160, 15, " ", &[], false, None) // black stained glass pane
+}
+
+fn close_item() -> Vec<u8> {
+    item(166, 0, "§cClose", &[], false, None) // barrier
+}
+
 /// (Re)opens the window for the current page; a new title needs a new window.
 fn show(s: &Session) {
+    s.state().page = None;
     let title = match s.state().menu {
         None => "§5§lJagProx §8Settings".to_string(),
         Some((list, _)) => format!("§5§lJagProx §8» {}", LISTS[list].name),
     };
+    open_window(s, &title);
+}
+
+fn open_window(s: &Session, title: &str) {
     let mut p = Vec::new();
     p.varint(OPEN_WINDOW);
     p.u8(WINDOW);
@@ -666,12 +690,14 @@ fn list_items(s: &Session, list: usize, page: usize, filler: &[u8], close: &[u8]
 /// Sends the whole window: our items, then the player's inventory as Hypixel last
 /// sent it, which undoes whatever the client predicted the click would do.
 fn refresh(s: &Session) {
-    let filler = item(160, 15, " ", &[], false, None); // black stained glass pane
-    let close = item(166, 0, "§cClose", &[], false, None); // barrier
-    let menu = s.state().menu;
-    let items = match menu {
-        None => main_items(s, &filler, &close),
-        Some((list, page)) => list_items(s, list, page, &filler, &close),
+    let (menu, page) = {
+        let st = s.state();
+        (st.menu, st.page.clone())
+    };
+    let items = match (page, menu) {
+        (Some(page), _) => page,
+        (None, None) => main_items(s, &filler(), &close_item()),
+        (None, Some((list, page))) => list_items(s, list, page, &filler(), &close_item()),
     };
     let mut p = Vec::new();
     p.varint(WINDOW_ITEMS);
@@ -708,6 +734,14 @@ pub fn on_client_packet(s: &Session, id: i32, payload: &[u8]) -> bool {
     if id == CLICK_WINDOW
         && let (Ok(slot), Ok(button), Ok(_action), Ok(mode)) = (r.i16(), r.i8(), r.i16(), r.i8())
     {
+        if s.state().page.is_some() {
+            if slot == CLOSE_SLOT && mode == 0 {
+                close(s);
+            } else {
+                refresh(s);
+            }
+            return true;
+        }
         let menu = s.state().menu;
         match menu {
             None => click(s, slot, button, mode),
