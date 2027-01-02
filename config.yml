@@ -18,11 +18,18 @@ auto_gg:
 auto_requeue:
   enabled: false
   delay: 3000
-# Requeue out of a Bed Wars prequeue when someone who chats is over a limit (0 = no limit).
+# Leave a game before it starts when an opponent is too strong.
 auto_dodge:
+  # Bed Wars pre-game: dodge when a chatter is over a limit (0 = no limit).
   enabled: false
   fkdr: 10
   stars: 0
+  # Duels prequeue: dodge by the hidden opponents' rank colour (no stats fetch).
+  # Keys: non, vip, mvp, mvppp, yt. Works in Bed Wars Duels and Bed Rush too.
+  ranks: []
+  nicks: false
+  # After dodging, leave to the lobby and re-queue the same game.
+  requeue: false
 queue_stats:
   bw: true
   skywars: false

@@ -9,6 +9,16 @@ When you bump the version, rename **Unreleased** to the new version and date:
 the release workflow refuses a tag with no entry here and copies the entry into
 the GitHub release notes.
 
+## [3.11.0] - 2027-01-02
+
+### Added
+- Duels prequeue auto-dodge (`auto_dodge.ranks` / `auto_dodge.nicks`): leave before
+  the game starts when a hidden opponent has a blacklisted network rank (`non`, `vip`,
+  `mvp`, `mvppp`, `yt`) or is nicked. The rank is read from the opponent's scoreboard
+  team colour, so there is no stats fetch — it works in every Duels mode, Bed Wars
+  Duels and Bed Rush Duels included. With `auto_dodge.requeue`, it leaves to the lobby
+  (`/limbo` → `/lobby`) and re-queues the same game.
+
 ## [3.10.3] - 2027-01-02
 
 ### Fixed

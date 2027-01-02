@@ -10,6 +10,8 @@
 //! - there is no wait for a "has joined (x/y)!" line before announcing;
 //! - the rank comes from the team name's colour, mapped to a tier label.
 
+use std::time::Duration;
+
 use mcproto::packets::clientbound::PlayerListAction;
 
 use super::{ServerPacket, State};
@@ -29,11 +31,14 @@ struct Hidden {
 #[derive(Default)]
 pub struct RankTracker {
     players: Vec<Hidden>,
+    /// One auto-dodge per prequeue; cleared when the prequeue resets.
+    dodged: bool,
 }
 
 impl RankTracker {
     pub fn reset(&mut self) {
         self.players.clear();
+        self.dodged = false;
     }
 
     fn by_ign(&mut self, ign: &str) -> Option<&mut Hidden> {
@@ -60,8 +65,12 @@ fn first_colour(text: &str) -> Option<char> {
 }
 
 /// The rank label for a team name's colour, or `None` if it isn't a rank colour.
-/// The colour can't tell VIP from VIP+ or MVP from MVP+, so those say both.
+/// The colour can't tell VIP from VIP+ or MVP from MVP+, so those say both. Hypixel
+/// sorts nicked opponents into a team literally named `nick`.
 pub fn rank_label(team: &str) -> Option<&'static str> {
+    if team == "nick" {
+        return Some("§cNicked");
+    }
     Some(match first_colour(team)? {
         '7' | '8' => "§7Non",
         'a' => "§aVIP/VIP§6+",
@@ -70,6 +79,102 @@ pub fn rank_label(team: &str) -> Option<&'static str> {
         'c' => "§cYT",
         _ => return None,
     })
+}
+
+/// The auto-dodge config key for a prequeue team (`non`/`vip`/`mvp`/`mvppp`/`yt`/`nick`),
+/// matching Lilith's rank buckets, or `None` for a colour that isn't one.
+fn dodge_key(team: &str) -> Option<&'static str> {
+    if team == "nick" {
+        return Some("nick");
+    }
+    Some(match first_colour(team)? {
+        '7' | '8' => "non",
+        'a' => "vip",
+        'b' => "mvp",
+        '6' => "mvppp",
+        'c' => "yt",
+        _ => return None,
+    })
+}
+
+/// Lilith's Duels rank/nick auto-dodge, ported: if a resolved prequeue opponent has a
+/// blacklisted network rank, or is nicked, leave to the lobby (and optionally re-queue).
+/// Reads the rank from the scoreboard team colour, so there is no stats fetch.
+///
+/// Config: `auto_dodge: { ranks: [mvppp, yt, …], nicks: true, requeue: true }`.
+fn check_dodge(ranks: &mut RankTracker, last_play: &Option<String>, s: &Session) {
+    if ranks.dodged {
+        return;
+    }
+    let cfg = s.proxy().config().get("auto_dodge").unwrap_or_default();
+    let dodge_ranks: Vec<String> = cfg
+        .get("ranks")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str())
+                .map(|s| s.to_ascii_lowercase())
+                .collect()
+        })
+        .unwrap_or_default();
+    let dodge_nicks = cfg.get("nicks").and_then(|v| v.as_bool()).unwrap_or(false);
+    if dodge_ranks.is_empty() && !dodge_nicks {
+        return;
+    }
+
+    // Only act on a confirmed opponent: seen in the tab (uuid) and given a rank team.
+    let reason = ranks.players.iter().find_map(|p| {
+        if p.uuid.is_none() || p.rank.is_empty() {
+            return None;
+        }
+        let key = dodge_key(&p.rank)?;
+        let matched = if key == "nick" {
+            dodge_nicks
+        } else {
+            dodge_ranks.iter().any(|r| r == key)
+        };
+        matched.then(|| rank_label(&p.rank).unwrap_or("§c?"))
+    });
+    let Some(reason) = reason else {
+        return;
+    };
+
+    ranks.dodged = true;
+    let requeue = cfg
+        .get("requeue")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    do_dodge(s, reason, requeue, last_play.clone());
+}
+
+/// Leave the current prequeue the way Lilith does — `/limbo` then `/lobby`, which drops
+/// a Duels prequeue cleanly where a bare `/play` would not — then optionally `/play` the
+/// last game from the lobby.
+fn do_dodge(s: &Session, reason: &str, requeue: bool, play: Option<String>) {
+    log(format!(
+        "Auto-dodging opponent: {}",
+        crate::formatter::strip_colors(reason)
+    ));
+    s.chat(&format!(
+        "§c§lDodging §r§7an opponent §8(§r{reason}§8) §7- leaving…"
+    ));
+    s.send_server_chat("/limbo");
+    s.send_server_chat("/lobby");
+    if !requeue {
+        return;
+    }
+    let Some(play) = play else {
+        s.chat("§7(no last game to re-queue)");
+        return;
+    };
+    let session = s.clone();
+    s.spawn(async move {
+        // shortcut: fixed wait to reach the lobby before re-queuing; Lilith waits for the
+        // lobby event instead. Make it event-driven if this ever fires too early.
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        session.chat(&format!("§dRe-queuing §8» §f{play}"));
+        session.send_server_chat(&play);
+    });
 }
 
 fn announce_pending(ranks: &mut RankTracker, s: &Session) {
@@ -95,6 +200,8 @@ fn announce_pending(ranks: &mut RankTracker, s: &Session) {
 }
 
 pub fn handle(st: &mut State, s: &Session, packet: &ServerPacket) {
+    // Cloned before borrowing ranks, so check_dodge can read it (state is already locked).
+    let last_play = st.last_play_command.clone();
     let ranks = &mut st.ranks;
     match packet {
         // A server switch: its hidden players and teams arrive after this packet.
@@ -121,12 +228,15 @@ pub fn handle(st: &mut State, s: &Session, packet: &ServerPacket) {
                 }
             }
             announce_pending(ranks, s);
+            check_dodge(ranks, &last_play, s);
         }
         ServerPacket::Teams(teams) => {
             let Some(members) = teams.players.as_ref().filter(|p| !p.is_empty()) else {
                 return;
             };
-            if !teams.team.starts_with('§') {
+            // Rank teams are named by a colour code; nicked opponents go in a team
+            // literally named "nick".
+            if !teams.team.starts_with('§') && teams.team != "nick" {
                 return;
             }
             for ign in members.iter().filter(|i| i.starts_with("§r§k")) {
@@ -141,6 +251,7 @@ pub fn handle(st: &mut State, s: &Session, packet: &ServerPacket) {
                 }
             }
             announce_pending(ranks, s);
+            check_dodge(ranks, &last_play, s);
         }
         _ => {}
     }
@@ -163,5 +274,21 @@ mod tests {
         assert_eq!(rank_label("§8zzz"), Some("§7Non"));
         assert_eq!(rank_label("§9blue"), None);
         assert_eq!(rank_label("plain"), None);
+    }
+
+    #[test]
+    fn dodge_keys_cover_ranks_and_nick() {
+        assert_eq!(dodge_key("§6[MVP§c++§6]"), Some("mvppp"));
+        assert_eq!(dodge_key("§b"), Some("mvp"));
+        assert_eq!(dodge_key("§l§aVIP"), Some("vip"));
+        assert_eq!(dodge_key("§7"), Some("non"));
+        assert_eq!(dodge_key("§c"), Some("yt"));
+        assert_eq!(dodge_key("nick"), Some("nick"));
+        assert_eq!(rank_label("nick"), Some("§cNicked"));
+        assert_eq!(dodge_key("§9"), None);
+        // Every dodge key a team resolves to must also have a label for the chat line.
+        for team in ["§7", "§a", "§b", "§6", "§c", "nick"] {
+            assert!(dodge_key(team).is_some() && rank_label(team).is_some());
+        }
     }
 }

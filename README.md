@@ -96,6 +96,11 @@ Notable `config.yml` options:
 
 - `port` / `host`: where the proxy listens (default `127.0.0.1:2107`, so only your own PC can connect). Changing them needs a proxy restart.
 - `queue_stats`: per-game automatic lobby stat checks (`bw`, `skywars`, `duels`). With `bw` on, anyone who chats in a Bed Wars pre-game lobby is also stat-checked once.
+- `auto_dodge`: leave a game before it starts when an opponent is too strong.
+  - `enabled` / `fkdr` / `stars`: Bed Wars pre-game dodge by the chatter's stats (0 = no limit).
+  - `ranks`: a Duels prequeue list of network ranks to dodge, read straight from the hidden opponents' scoreboard colours — no stats fetch. Keys: `non`, `vip`, `mvp`, `mvppp`, `yt` (e.g. `ranks: [mvppp, yt]`). Works in every Duels mode, Bed Wars Duels and Bed Rush Duels included.
+  - `nicks`: dodge a Duels prequeue with a nicked opponent.
+  - `requeue`: after dodging, leave to the lobby and re-queue the same game.
 - `debug_mode`: extra diagnostic lines in the log.
 - `stats_telemetry`: off by default. When on, `/sc` shares the looked-up player's win count with the JagProx website.
 
