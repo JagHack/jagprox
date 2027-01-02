@@ -216,7 +216,9 @@ pub const GAME_MODES: &[(&str, GameInfo)] = &[
     ("parkour", duels::PARKOUR),
     ("duelarena", duels::ARENA),
     ("bwduel", duels::BWN),
+    ("bwd", duels::BWN),
     ("bedrush", duels::BWRUSH),
+    ("bwr", duels::BWRUSH),
     ("megawalls", game("Walls3", "Mega Walls")),
     ("mw", game("Walls3", "Mega Walls")),
     ("murder", game("MurderMystery", "Murder Mystery")),
@@ -401,11 +403,13 @@ pub const QUICK_QUEUE: &[(&str, &str, &str)] = &[
     ("parkour", "Parkour Duels", "/play duels_parkour_eight"),
     ("duelarena", "Duel Arena", "/play duels_duel_arena"),
     ("bwduel", "Bed Wars Duels", "/play bedwars_two_one_duels"),
+    ("bwd", "Bed Wars Duels", "/play bedwars_two_one_duels"),
     (
         "bedrush",
         "Bed Rush Duels",
         "/play bedwars_two_one_duels_rush",
     ),
+    ("bwr", "Bed Rush Duels", "/play bedwars_two_one_duels_rush"),
     ("mm", "Murder Mystery Classic", "/play murder_classic"),
     ("murder", "Murder Mystery Classic", "/play murder_classic"),
     (

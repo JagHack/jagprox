@@ -9,6 +9,12 @@ When you bump the version, rename **Unreleased** to the new version and date:
 the release workflow refuses a tag with no entry here and copies the entry into
 the GitHub release notes.
 
+## [3.10.2] - 2027-01-02
+
+### Added
+- `bwd` (Bed Wars Duels) and `bwr` (Bed Rush Duels) as shorter aliases for `/sc`
+  and `/q`.
+
 ## [3.10.1] - 2027-01-02
 
 ### Fixed
