@@ -21,10 +21,10 @@ use crate::log::log;
 pub const SPECTATOR_EID: i32 = 0x4000_0000;
 
 /// Compression threshold used on the relay link (chunks are large).
-const COMPRESSION: i32 = 256;
+pub const COMPRESSION: i32 = 256;
 
 /// A clientbound Keep Alive (0x00) with the given id.
-fn keep_alive(id: i32) -> Vec<u8> {
+pub fn keep_alive(id: i32) -> Vec<u8> {
     let mut out = Vec::with_capacity(4);
     out.varint(cb::KEEP_ALIVE);
     out.varint(id);

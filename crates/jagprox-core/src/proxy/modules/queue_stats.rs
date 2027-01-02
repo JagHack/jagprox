@@ -201,11 +201,15 @@ pub(crate) fn map_name(clean: &str) -> Option<String> {
     (!line.is_empty()).then(|| line.trim().to_string())
 }
 
-/// JS `/Opponent: (.+)/`.
+/// The opponent's name from a Duels "Opponent: …" line. Hypixel prefixes it with the
+/// opponent's rank ("Opponent: [MVP+] Name"), and in Bed Wars Duels can append a count
+/// ("[MVP++] Name (2)"); keep just the username, or the Mojang lookup fails.
 fn opponent(clean: &str) -> Option<String> {
     let start = after_line_start(clean, "Opponent: ")?;
     let line = clean[start..].split(['\n', '\r']).next().unwrap_or("");
-    (!line.is_empty()).then(|| line.trim().to_string())
+    let name = crate::reports::clean_rank_prefix(line.trim());
+    let name = name.split_whitespace().next().unwrap_or("");
+    (!name.is_empty()).then(|| name.to_string())
 }
 
 fn handle_chat(st: &mut State, s: &Session, clean: &str) {
@@ -436,10 +440,18 @@ mod tests {
             Some("Aquarium")
         );
         assert_eq!(map_name("nothing here"), None);
+        // The rank prefix is stripped so the name reaches Mojang; Bed Wars Duels can
+        // also append a "(2)" that must be dropped.
+        assert_eq!(opponent("Opponent: [MVP+] Notch").as_deref(), Some("Notch"));
         assert_eq!(
-            opponent("Opponent: [MVP+] Notch").as_deref(),
-            Some("[MVP+] Notch")
+            opponent("Opponent: Ryosan0306").as_deref(),
+            Some("Ryosan0306")
         );
+        assert_eq!(
+            opponent("Opponent: [MVP++] Velkri (2)").as_deref(),
+            Some("Velkri")
+        );
+        assert_eq!(opponent("Opponent: [VIP] uuhc").as_deref(), Some("uuhc"));
         assert_eq!(opponent("Opponent: "), None);
     }
 
@@ -457,7 +469,7 @@ mod tests {
     #[test]
     fn only_hypixels_own_lines_match() {
         let banner = "▬▬▬▬▬▬▬▬▬▬▬▬\n                 Bed Wars Duel\n\n         Opponent: [MVP+] Notch\n▬▬▬▬▬▬▬▬▬▬▬▬";
-        assert_eq!(opponent(banner).as_deref(), Some("[MVP+] Notch"));
+        assert_eq!(opponent(banner).as_deref(), Some("Notch"));
         assert_eq!(opponent("[VIP] Bob: Opponent: Technoblade"), None);
         assert_eq!(
             map_name("Bob: You are currently playing on §kLOL"),

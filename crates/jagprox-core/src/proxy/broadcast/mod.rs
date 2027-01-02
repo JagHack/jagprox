@@ -14,6 +14,7 @@ pub mod spectator;
 pub mod state;
 pub mod transform;
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -269,6 +270,8 @@ pub struct Broadcast {
     control_tx: mpsc::Sender<ClientMsg>,
     /// JSON chat component + position to show the broadcaster.
     chat_tx: mpsc::UnboundedSender<(String, i8)>,
+    /// Who was let in (lowercase): they rejoin this broadcast without asking again.
+    approved: Mutex<HashSet<String>>,
     /// Flipped once by [`close`](Self::close); the rendezvous tasks watch it and exit.
     closed: watch::Sender<bool>,
 }
@@ -289,8 +292,13 @@ impl Broadcast {
         self.feed.add_sub(Sub::Spectator)
     }
 
+    fn approved(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+        self.approved.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Approve a pending spectator (from a `/bc accept` click).
     pub fn accept(&self, from: &str) {
+        self.approved().insert(from.to_lowercase());
         let _ = self.control_tx.try_send(ClientMsg::Accept {
             from: from.to_string(),
         });
@@ -298,6 +306,7 @@ impl Broadcast {
 
     /// Reject a pending spectator.
     pub fn deny(&self, from: &str) {
+        self.approved().remove(&from.to_lowercase());
         let _ = self.control_tx.try_send(ClientMsg::Deny {
             from: from.to_string(),
         });
@@ -384,7 +393,7 @@ fn on_watch_list(session: &Session, name: &str) -> bool {
 }
 
 /// A Minecraft username: `[A-Za-z0-9_]{1,16}`.
-fn valid_name(name: &str) -> bool {
+pub(super) fn valid_name(name: &str) -> bool {
     (1..=16).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
@@ -443,6 +452,7 @@ pub async fn start(session: &Session, compass_addr: &str) -> Result<Arc<Broadcas
         feed: session.feed().clone(),
         control_tx,
         chat_tx,
+        approved: Mutex::default(),
         closed: watch::Sender::new(false),
     });
 
@@ -510,6 +520,9 @@ pub async fn start(session: &Session, compass_addr: &str) -> Result<Arc<Broadcas
                     b.accept(&from);
                     b.broadcaster_chat(&format!("§d{from} §7(watch list) is joining your game."));
                 }
+                ServerMsg::JoinRequest { from } if b.approved().contains(&from.to_lowercase()) => {
+                    b.accept(&from);
+                }
                 ServerMsg::JoinRequest { from } => b.prompt_join(&from),
                 ServerMsg::StartRelay {
                     token,
@@ -554,6 +567,7 @@ impl Broadcast {
             feed: Feed::new(uuid),
             control_tx,
             chat_tx,
+            approved: Mutex::default(),
             closed: watch::Sender::new(false),
         });
         (b, chat_rx)
@@ -742,6 +756,117 @@ mod tests {
                 other => panic!("still registered after close: {other:?}"),
             }
         }
+    }
+
+    /// `/follow` rides out a dropped connection and a new broadcast on one client
+    /// connection, and the broadcaster only has to accept once per broadcast.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn follow_rejoins_after_a_drop_and_a_new_broadcast() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        tokio::spawn(jagprox_compass::serve(listener));
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let local = listener.local_addr().unwrap();
+        let compass = addr.clone();
+        let follower = tokio::spawn(async move {
+            let (r, w) = listener.accept().await.unwrap().0.into_split();
+            let uuid = "00000000-0000-0000-0000-000000000001".to_string();
+            spectator::follow(
+                Connection::new(r, w),
+                "Watcher".into(),
+                uuid,
+                "Host".into(),
+                compass,
+            )
+            .await
+        });
+        let (r, w) = tokio::net::TcpStream::connect(local)
+            .await
+            .unwrap()
+            .into_split();
+        let mut client = Connection::new(r, w);
+        // Logged in before anyone is live (the handshake it sends is ignored).
+        conn::client_login(&mut client, "proxy", 0, "Watcher", |_| async { Ok(()) })
+            .await
+            .unwrap();
+        /// Everything up to the next packet `until` accepts.
+        async fn read_until(
+            client: &mut Connection<
+                tokio::net::tcp::OwnedReadHalf,
+                tokio::net::tcp::OwnedWriteHalf,
+            >,
+            until: impl Fn(&[u8]) -> bool,
+        ) -> Vec<Vec<u8>> {
+            let mut out = Vec::new();
+            loop {
+                let frame =
+                    tokio::time::timeout(Duration::from_secs(20), client.reader.read_frame())
+                        .await
+                        .expect("timed out")
+                        .expect("the follower was disconnected");
+                let payload = frame.payload().unwrap().into_owned();
+                let done = until(&payload);
+                out.push(payload);
+                if done {
+                    return out;
+                }
+            }
+        }
+        let says = |text: &'static str| {
+            move |p: &[u8]| {
+                cb::Chat::from_payload(p)
+                    .is_ok_and(|c| leading_id(p) == Some(cb::Chat::ID) && c.message.contains(text))
+            }
+        };
+        let in_host_tab = |p: &[u8]| {
+            leading_id(p) == Some(cb::PlayerListItem::ID)
+                && matches!(
+                    cb::PlayerListItem::from_payload(p).unwrap().action,
+                    cb::PlayerListAction::Add(_)
+                )
+        };
+        let removes_host = |p: &Vec<u8>| {
+            leading_id(p) == Some(cb::PlayerListItem::ID)
+                && matches!(
+                    cb::PlayerListItem::from_payload(p).unwrap().action,
+                    cb::PlayerListAction::Remove(ref ids) if ids.contains(&0xabcd)
+                )
+        };
+        read_until(&mut client, says("isn't broadcasting")).await;
+
+        // They go live and let us in.
+        let (session, _to_client) = Session::for_test("Host");
+        session.feed().observe(&tab_add(0xabcd));
+        let first = start(&session, &addr).await.unwrap();
+        first.accept("Watcher");
+        read_until(&mut client, in_host_tab).await;
+
+        // Dropped: back in without being asked about again.
+        session.feed().drop_all(Sub::Spectator);
+        let again = read_until(&mut client, in_host_tab).await;
+        assert!(
+            again
+                .iter()
+                .any(|p| leading_id(p) == Some(cb::JoinGame::ID))
+        );
+        assert!(again.iter().any(removes_host), "old tab entries cleared");
+
+        // A new broadcast (e.g. after a relog) asks again; declining ends it.
+        first.close();
+        read_until(&mut client, says("isn't broadcasting")).await;
+        let second = start(&session, &addr).await.unwrap();
+        let declined = async {
+            loop {
+                second.deny("Watcher");
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        };
+        tokio::select! {
+            _ = declined => {}
+            _ = read_until(&mut client, |p| leading_id(p) == Some(cb::Disconnect::ID)) => {}
+        }
+        assert!(follower.await.unwrap().is_err());
     }
 
     /// A broadcaster feeds a world, a spectator connects over the real rendezvous

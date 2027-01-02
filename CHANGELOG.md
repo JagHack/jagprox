@@ -9,7 +9,19 @@ When you bump the version, rename **Unreleased** to the new version and date:
 the release workflow refuses a tag with no entry here and copies the entry into
 the GitHub release notes.
 
-## [Unreleased]
+## [3.10.0] - 2027-01-02
+
+### Added
+- `/follow <player>` is `/watch` that keeps going: it waits until they're live and
+  rejoins by itself when a new game or a relog interrupts the broadcast.
+
+### Changed
+- Someone you let watch can rejoin that broadcast without asking again. `/bc deny`
+  or `/bc disallow` takes that back, and a new broadcast asks again.
+
+### Fixed
+- The auto stat check of your Duels opponent skipped anyone with a rank (so most Bed
+  Wars Duels): the rank in "Opponent: [MVP+] Name" was read as part of the name.
 
 ## [3.9.0] - 2027-01-02
 
@@ -510,7 +522,8 @@ No changes.
 
 First tagged release.
 
-[Unreleased]: https://github.com/JagHack/jagprox/compare/v3.8.0...HEAD
+[Unreleased]: https://github.com/JagHack/jagprox/compare/v3.9.0...HEAD
+[3.9.0]: https://github.com/JagHack/jagprox/compare/v3.8.0...v3.9.0
 [3.8.0]: https://github.com/JagHack/jagprox/compare/v3.7.1...v3.8.0
 [3.7.1]: https://github.com/JagHack/jagprox/compare/v3.7.0...v3.7.1
 [3.7.0]: https://github.com/JagHack/jagprox/compare/v3.6.1...v3.7.0

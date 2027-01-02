@@ -190,7 +190,10 @@ For a comprehensive guide on all features of the Jagprox Launcher, please refer 
   Live game broadcasting: let a friend spectate your Hypixel game through your proxy, peer-to-peer, with Hypixel only ever seeing you. `/bc on` starts broadcasting; a join request shows a clickable **[Accept]**/**[Deny]**. See [BROADCASTING.md](BROADCASTING.md).
 
 * `/watch <player>`
-  Spectate a friend's live broadcast (reconnect to JagProx to apply; `/unwatch` to return to Hypixel).
+  Spectate a friend's live broadcast (reconnect to JagProx to apply; reconnect again to return to Hypixel).
+
+* `/follow <player>`
+  Like `/watch`, but it waits until they're live and rejoins by itself when a new game or a relog interrupts the broadcast. Disconnect to stop.
 
 ---
 

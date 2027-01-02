@@ -27,6 +27,10 @@ off by default; while off, `/bc on`/`/bc off` remind you it exists.
 
 - `/watch <their name>` — JagProx disconnects you with a message; **reconnect** and
   you'll spawn into their game as an invisible, flying spectator.
+- `/follow <their name>` — the same, but it keeps going: if they aren't live yet it
+  waits, and if the broadcast is interrupted (a new game, a relog) it rejoins by
+  itself. Disconnect to stop. They accept you once per broadcast; `/bc allow <you>`
+  on their side skips that too.
 - Fly around freely; you can't interact with anything.
 - Disconnect, then reconnect to go back to playing on Hypixel normally: `/watch`
   only applies to the next login. (`/unwatch` still exists, but there's nothing

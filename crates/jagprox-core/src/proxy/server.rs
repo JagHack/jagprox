@@ -68,8 +68,8 @@ pub struct Proxy {
     /// Open connections, aborted by [`Proxy::shutdown`].
     connections: Mutex<Vec<tokio::task::AbortHandle>>,
     /// When set, the next client login spectates this broadcaster instead of
-    /// connecting to Hypixel (`/watch <name>`).
-    spectate: Mutex<Option<String>>,
+    /// connecting to Hypixel (`/watch <name>`, or `/follow <name>` if true).
+    spectate: Mutex<Option<(String, bool)>>,
     /// When set, the next client login watches this replay (one-shot, like spectate).
     replay: Mutex<Option<String>>,
 }
@@ -124,10 +124,11 @@ impl Proxy {
         }))
     }
 
-    /// The broadcaster the next login should spectate, if any. One-shot: while
+    /// The broadcaster the next login should spectate, if any, and whether to keep
+    /// following them. One-shot: while
     /// spectating there is no way to run `/unwatch`, so the login after returns to
     /// Hypixel.
-    pub fn spectate_target(&self) -> Option<String> {
+    pub fn spectate_target(&self) -> Option<(String, bool)> {
         self.spectate
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -135,7 +136,7 @@ impl Proxy {
     }
 
     /// Sets (or clears) spectate mode for the next login.
-    pub fn set_spectate(&self, target: Option<String>) {
+    pub fn set_spectate(&self, target: Option<(String, bool)>) {
         *self.spectate.lock().unwrap_or_else(|e| e.into_inner()) = target;
     }
 
@@ -336,9 +337,19 @@ impl Proxy {
 
         // Spectate mode: bridge this client to a broadcaster over the rendezvous
         // relay instead of connecting to Hypixel. No Microsoft account is needed.
-        if let Some(target) = self.spectate_target() {
+        if let Some((target, follow)) = self.spectate_target() {
             let client_uuid = uuid_string(uuid);
             let addr = self.compass_addr();
+            if follow {
+                return super::broadcast::spectator::follow(
+                    client,
+                    name,
+                    client_uuid,
+                    target,
+                    addr,
+                )
+                .await;
+            }
             return super::broadcast::spectator::run(client, name, client_uuid, target, addr).await;
         }
 

@@ -184,7 +184,11 @@ pub fn handle(s: &Session, message: &str) -> bool {
             true
         }
         "watch" | "spectate" => {
-            watch_command(s, args);
+            watch_command(s, args, false);
+            true
+        }
+        "follow" => {
+            watch_command(s, args, true);
             true
         }
         "jreplay" | "jreplays" => {
@@ -268,6 +272,9 @@ fn broadcast_command(s: &Session, args: Vec<String>) {
                 }
                 s.chat(&format!("§a{name} is on your watch list: they can always watch."));
             } else if had {
+                if let Some(b) = s.broadcast() {
+                    b.deny(name);
+                }
                 s.chat(&format!("§7Removed §f{name} §7from your watch list."));
             } else {
                 s.chat(&format!("§c{name} isn't on your watch list."));
@@ -354,21 +361,28 @@ fn auto_broadcast_hint(s: &Session) {
     }
 }
 
-/// `/watch <player>`: reconnect into spectate mode for that broadcaster.
-fn watch_command(s: &Session, args: Vec<String>) {
-    let Some(target) = args.first().cloned() else {
-        s.chat("§cUsage: /watch <player>");
+/// `/watch <player>`: reconnect into spectate mode for that broadcaster. `/follow`
+/// also waits for them to go live and rejoins when the broadcast is interrupted.
+fn watch_command(s: &Session, args: Vec<String>, follow: bool) {
+    let Some(target) = args.first().filter(|n| broadcast::valid_name(n)).cloned() else {
+        let command = if follow { "follow" } else { "watch" };
+        s.chat(&format!("§cUsage: /{command} <player>"));
         return;
     };
     if let Some(b) = s.broadcast() {
         b.close();
         s.set_broadcast(None);
     }
-    s.proxy().set_spectate(Some(target.clone()));
+    s.proxy().set_spectate(Some((target.clone(), follow)));
+    let what = if follow {
+        format!("§aFollowing §f{target}§a from game to game…")
+    } else {
+        format!("§aConnecting you to §f{target}§a's broadcast…")
+    };
     kick(
         s,
         &format!(
-            "§aConnecting you to §f{target}§a's broadcast…\n\n§7Reconnect to JagProx to start watching.\n§7The reconnect after that returns you to Hypixel."
+            "{what}\n\n§7Reconnect to JagProx to start watching.\n§7The reconnect after that returns you to Hypixel."
         ),
     );
 }
@@ -999,6 +1013,10 @@ fn help(s: &Session) {
         (
             "/watch <player>".into(),
             "Spectates a friend's live broadcast (reconnect to apply; reconnect again to leave).",
+        ),
+        (
+            "/follow <player>".into(),
+            "Like /watch, but waits until they're live and rejoins by itself after new games and relogs.",
         ),
         ("/jagprox".into(), "Displays this help message."),
         (
