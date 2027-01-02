@@ -38,7 +38,20 @@ enum Values {
     Text(&'static [&'static str]),
     /// A threshold where 0 means off.
     Limit(&'static [i64]),
+    /// Presets for a list-valued setting: (label, the keys it writes as a JSON array).
+    Ranks(&'static [(&'static str, &'static [&'static str])]),
 }
+
+/// `/jsettings` presets for `auto_dodge.ranks`: escalating network ranks to dodge in a
+/// Duels prequeue. config.yml can still hold any other combination.
+const DODGE_RANK_PRESETS: &[(&str, &[&str])] = &[
+    ("Off", &[]),
+    ("MVP++", &["mvppp"]),
+    ("MVP++ & YT", &["mvppp", "yt"]),
+    ("MVP+ and up", &["mvp", "mvppp", "yt"]),
+    ("VIP and up", &["vip", "mvp", "mvppp", "yt"]),
+    ("Everyone", &["non", "vip", "mvp", "mvppp", "yt"]),
+];
 
 struct Setting {
     slot: i16,
@@ -186,6 +199,31 @@ const SETTINGS: &[Setting] = &[
         371,
         Values::Limit(&[0, 100, 200, 300, 500, 800, 1000]),
         0,
+    ),
+    choice(
+        26,
+        &["auto_dodge", "ranks"],
+        "Dodge Ranks",
+        "Leave a Duels prequeue when a hidden opponent has one of these network ranks (read from their scoreboard colour, no stats needed). Works in Bed Wars Duels and Bed Rush too.",
+        152,
+        Values::Ranks(DODGE_RANK_PRESETS),
+        0,
+    ),
+    toggle(
+        22,
+        &["auto_dodge", "nicks"],
+        "Dodge Nicks",
+        "Leave a Duels prequeue when one of your opponents is nicked.",
+        397,
+        false,
+    ),
+    toggle(
+        18,
+        &["auto_dodge", "requeue"],
+        "Dodge Requeue",
+        "After a rank or nick dodge, leave to the lobby and re-queue the same game.",
+        356,
+        false,
     ),
     // Row 3: what you see.
     toggle(
@@ -411,6 +449,7 @@ impl Setting {
             Values::Bool => vec![json!(false), json!(true)],
             Values::Millis(list) | Values::Limit(list) => list.iter().map(|v| json!(v)).collect(),
             Values::Text(list) => list.iter().map(|v| json!(v)).collect(),
+            Values::Ranks(list) => list.iter().map(|(_, keys)| json!(keys)).collect(),
         }
     }
 
@@ -431,6 +470,26 @@ impl Setting {
             (Values::Limit(_), v) if v.as_f64().unwrap_or(0.0) <= 0.0 => "Off".into(),
             (Values::Limit(_), v) => v.to_string(),
             (Values::Text(_), v) => v.as_str().unwrap_or("").to_string(),
+            (Values::Ranks(list), v) => list
+                .iter()
+                .find(|(_, keys)| &json!(keys) == v)
+                .map(|(label, _)| (*label).to_string())
+                .unwrap_or_else(|| {
+                    let joined = v
+                        .as_array()
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(Value::as_str)
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        })
+                        .unwrap_or_default();
+                    if joined.is_empty() {
+                        "Off".into()
+                    } else {
+                        joined
+                    }
+                }),
         }
     }
 

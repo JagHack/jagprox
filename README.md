@@ -170,7 +170,7 @@ For a comprehensive guide on all features of the Jagprox Launcher, please refer 
   Displays the list of available custom commands.
 
 * `/jsettings` (or `/jagprox settings`)
-  Opens a settings menu: left-click a setting to step it forward, right-click to step back, shift-click to reset it. The bottom row opens pages for your aliases, nicknames, alerts, super friends, player notes and watch list (click an entry to use it, shift-click to remove it, the emerald to add one). Also there: auto requeue, auto dodge (Bed Wars prequeue, by FKDR or stars), clickable names in chat and Record Games. The name tag lets you type your own Auto GG message in chat.
+  Opens a settings menu: left-click a setting to step it forward, right-click to step back, shift-click to reset it. The bottom row opens pages for your aliases, nicknames, alerts, super friends, player notes and watch list (click an entry to use it, shift-click to remove it, the emerald to add one). Also there: auto requeue, auto dodge (Bed Wars prequeue by FKDR or stars, and Duels prequeue by rank or nick, with optional re-queue), clickable names in chat and Record Games. The name tag lets you type your own Auto GG message in chat.
 
 * `/note <player> [text] | remove <player> | list`
   Private notes about players. They show up when that player is in your lobby, in game stats, and when you click their name.

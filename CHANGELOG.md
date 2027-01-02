@@ -9,6 +9,12 @@ When you bump the version, rename **Unreleased** to the new version and date:
 the release workflow refuses a tag with no entry here and copies the entry into
 the GitHub release notes.
 
+## [3.11.1] - 2027-01-02
+
+### Added
+- The Duels rank/nick auto-dodge is now in `/jsettings`: a "Dodge Ranks" preset
+  picker, plus "Dodge Nicks" and "Dodge Requeue" toggles.
+
 ## [3.11.0] - 2027-01-02
 
 ### Added
