@@ -9,6 +9,14 @@ When you bump the version, rename **Unreleased** to the new version and date:
 the release workflow refuses a tag with no entry here and copies the entry into
 the GitHub release notes.
 
+## [3.10.3] - 2027-01-02
+
+### Fixed
+- Bed Wars Duels still didn't auto stat-check the opponent: Hypixel teleports you
+  into the map *before* the start banner there, so the /who trigger (which waited
+  for a post-banner teleport) never fired. It now also fires on the /wtfmap map
+  line, which always arrives after the banner.
+
 ## [3.10.2] - 2027-01-02
 
 ### Added

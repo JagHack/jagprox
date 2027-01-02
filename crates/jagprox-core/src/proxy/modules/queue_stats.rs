@@ -71,6 +71,43 @@ impl QueueStats {
     }
 }
 
+/// Fire the one-time `/who` for Bed Wars / SkyWars once we're confirmed in the game.
+/// Triggered by the post-banner teleport, or by the `/wtfmap` map line — whichever
+/// comes first: Bed Wars Duels sends the teleport *before* the start banner, so the
+/// Position packet alone misses it, but the map line always arrives after `/wtfmap`.
+fn trigger_who(st: &mut State, s: &Session) {
+    if !st.queue.awaiting_teleport {
+        return;
+    }
+    st.queue.awaiting_teleport = false;
+    // /who is only useful for Bed Wars and SkyWars; other Duels use the "Opponent:" line.
+    if is_duels(st.queue.current_game_key.as_deref()) {
+        log("Skipping /who for Duels mode.");
+        st.queue.has_triggered = true;
+        return;
+    }
+    log("In game confirmed. Executing /who after a short safety delay.");
+    let session = s.clone();
+    s.spawn(async move {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let id = session.state().queue.start_who_capture();
+        session.send_server_chat("/who");
+        tokio::time::sleep(WHO_CAPTURE_TIMEOUT).await;
+        // If Hypixel never answers, stop capturing instead of swallowing chat.
+        let players = {
+            let mut st = session.state();
+            match &st.queue.who {
+                Some((capture, _)) if *capture == id => st.queue.who.take().map(|(_, p)| p),
+                _ => None,
+            }
+        };
+        if let Some(players) = players {
+            let key = session.state().queue.current_game_key.clone();
+            finish_who(&session, players, key);
+        }
+    });
+}
+
 /// queue_stats can be keyed by any alias of the game ("skywars" or "sw").
 fn is_enabled_for(s: &Session, key: &str) -> bool {
     let Some(info) = game_mode(key) else {
@@ -118,37 +155,7 @@ pub fn handle(st: &mut State, s: &Session, packet: &mut ServerPacket) -> bool {
             st.queue.current_map = None;
             st.queue.pregame = None;
         }
-        ServerPacket::Position(_) if st.queue.awaiting_teleport => {
-            st.queue.awaiting_teleport = false;
-            // /who is only useful for Bed Wars and SkyWars; Duels uses the "Opponent:" line.
-            if is_duels(st.queue.current_game_key.as_deref()) {
-                log("Skipping /who for Duels mode.");
-                st.queue.has_triggered = true;
-            } else {
-                log("Teleport confirmed. Executing /who after a short safety delay.");
-                let session = s.clone();
-                s.spawn(async move {
-                    tokio::time::sleep(Duration::from_millis(500)).await;
-                    let id = session.state().queue.start_who_capture();
-                    session.send_server_chat("/who");
-                    tokio::time::sleep(WHO_CAPTURE_TIMEOUT).await;
-                    // If Hypixel never answers, stop capturing instead of swallowing chat.
-                    let players = {
-                        let mut st = session.state();
-                        match &st.queue.who {
-                            Some((capture, _)) if *capture == id => {
-                                st.queue.who.take().map(|(_, p)| p)
-                            }
-                            _ => None,
-                        }
-                    };
-                    if let Some(players) = players {
-                        let key = session.state().queue.current_game_key.clone();
-                        finish_who(&session, players, key);
-                    }
-                });
-            }
-        }
+        ServerPacket::Position(_) if st.queue.awaiting_teleport => trigger_who(st, s),
         ServerPacket::Objective(objective) if objective.mode == 0 => {
             if let Some((display, _)) = &objective.display {
                 let title = strip_colors(display).trim().to_uppercase();
@@ -220,6 +227,9 @@ fn handle_chat(st: &mut State, s: &Session, clean: &str) {
     if let Some(map) = map_name(clean) {
         log(format!("Captured map name: \"{map}\""));
         st.queue.current_map = Some(map);
+        // The /wtfmap reply confirms we're in the game: fire /who if the teleport
+        // packet didn't already (Bed Wars Duels sends it before the start banner).
+        trigger_who(st, s);
         return;
     }
 
