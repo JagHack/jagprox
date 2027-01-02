@@ -9,6 +9,18 @@ When you bump the version, rename **Unreleased** to the new version and date:
 the release workflow refuses a tag with no entry here and copies the entry into
 the GitHub release notes.
 
+## [3.11.3] - 2027-01-02
+
+### Changed
+
+- Nick auto-dodge now works in Bed Wars Duels and Bed Rush. Those modes hide the
+  opponent with no rank-coloured prequeue teams, so the earlier team-based dodge
+  never fired there. A nicked player's "has joined" line carries the name in an
+  obfuscated (§k) run where a real player's is plain — that is now the nick
+  signal, so `auto_dodge.nicks` leaves (and optionally re-queues) the moment a
+  nick joins. Enable it in `/jsettings` → Dodge Nicks. Rank dodge still needs the
+  rank-coloured teams, which only the other Duels modes send.
+
 ## [3.11.2] - 2027-01-02
 
 ### Fixed

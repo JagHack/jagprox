@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use mcproto::packets::clientbound::PlayerListAction;
 
-use super::{ServerPacket, State};
+use super::{ChatMessage, ServerPacket, State};
 use crate::log::log;
 use crate::proxy::session::Session;
 
@@ -177,6 +177,47 @@ fn do_dodge(s: &Session, reason: &str, requeue: bool, play: Option<String>) {
     });
 }
 
+/// A nicked player's "X has joined (n/m)!" line carries the name in an obfuscated
+/// (§k) component; real players' names are plain. This is the only nick signal in
+/// Bed Wars Duels, which has no rank-coloured prequeue teams to read.
+fn is_nick_join(chat: &ChatMessage) -> bool {
+    chat.clean
+        .as_deref()
+        .is_some_and(|c| c.contains(" has joined ("))
+        && has_obfuscated_name(chat.json.as_ref())
+}
+
+/// True if any component carries non-empty obfuscated (§k) text — the nick marker.
+fn has_obfuscated_name(json: Option<&serde_json::Value>) -> bool {
+    json.and_then(|j| j.get("extra"))
+        .and_then(|e| e.as_array())
+        .is_some_and(|extra| {
+            extra.iter().any(|c| {
+                c.get("obfuscated").and_then(|o| o.as_bool()) == Some(true)
+                    && c.get("text")
+                        .and_then(|t| t.as_str())
+                        .is_some_and(|t| !t.is_empty())
+            })
+        })
+}
+
+/// A nick joined the prequeue: dodge if nick-dodging is on, once per prequeue.
+fn check_nick_join(ranks: &mut RankTracker, last_play: &Option<String>, s: &Session) {
+    if ranks.dodged {
+        return;
+    }
+    let cfg = s.proxy().config().get("auto_dodge").unwrap_or_default();
+    if !cfg.get("nicks").and_then(|v| v.as_bool()).unwrap_or(false) {
+        return;
+    }
+    ranks.dodged = true;
+    let requeue = cfg
+        .get("requeue")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    do_dodge(s, "§cNicked", requeue, last_play.clone());
+}
+
 fn announce_pending(ranks: &mut RankTracker, s: &Session) {
     // Off: keep tracking, so turning it back on mid-prequeue announces everyone.
     if !s.proxy().config().flag("rank_tracker", true) {
@@ -253,6 +294,11 @@ pub fn handle(st: &mut State, s: &Session, packet: &ServerPacket) {
             announce_pending(ranks, s);
             check_dodge(ranks, &last_play, s);
         }
+        // Nick dodge via the obfuscated join line — the only nick signal in Bed Wars
+        // Duels and Bed Rush, which carry no rank-coloured prequeue teams.
+        ServerPacket::Chat(chat) if is_nick_join(chat) => {
+            check_nick_join(ranks, &last_play, s);
+        }
         _ => {}
     }
 }
@@ -274,6 +320,23 @@ mod tests {
         assert_eq!(rank_label("§8zzz"), Some("§7Non"));
         assert_eq!(rank_label("§9blue"), None);
         assert_eq!(rank_label("plain"), None);
+    }
+
+    #[test]
+    fn obfuscated_join_is_a_nick() {
+        // Captured from Hypixel: a real player's name run is plain, a nick's is §k.
+        let real = serde_json::json!({"extra":[
+            {"color":"yellow","text":""},
+            {"color":"gray","text":"Dorthko"},
+            {"color":"yellow","text":" has joined ("},
+            {"color":"aqua","text":"1"},{"color":"yellow","text":")!"}]});
+        let nick = serde_json::json!({"extra":[
+            {"obfuscated":true,"color":"gray","text":""},
+            {"obfuscated":true,"text":"slGP6AkqXiws"},
+            {"color":"yellow","text":" has joined ("},
+            {"color":"aqua","text":"2"},{"color":"yellow","text":")!"}]});
+        assert!(!has_obfuscated_name(Some(&real)));
+        assert!(has_obfuscated_name(Some(&nick)));
     }
 
     #[test]
