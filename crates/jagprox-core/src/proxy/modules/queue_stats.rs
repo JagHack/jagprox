@@ -80,12 +80,9 @@ fn trigger_who(st: &mut State, s: &Session) {
         return;
     }
     st.queue.awaiting_teleport = false;
-    // /who is only useful for Bed Wars and SkyWars; other Duels use the "Opponent:" line.
-    if is_duels(st.queue.current_game_key.as_deref()) {
-        log("Skipping /who for Duels mode.");
-        st.queue.has_triggered = true;
-        return;
-    }
+    // The start banner only fires for Bed Wars/SkyWars games (including their Duels
+    // variants), which always want /who. Plain Duels send no banner and never arm
+    // this, so they never reach here — they stat-check off the "Opponent:" line.
     log("In game confirmed. Executing /who after a short safety delay.");
     let session = s.clone();
     s.spawn(async move {
@@ -119,17 +116,14 @@ fn is_enabled_for(s: &Session, key: &str) -> bool {
     })
 }
 
-fn is_duels(key: Option<&str>) -> bool {
-    key.and_then(game_mode)
-        .is_some_and(|g| g.api_name == "Duels")
-}
-
 /// The game changed: new gametrack session, and per-game state starts over.
 fn reset_for_new_game(st: &mut State, s: &Session, key: &str) {
     log(format!("Game context set to: \"{key}\"."));
     st.queue.current_game_key = Some(key.to_string());
     st.queue.has_triggered = false;
-    st.queue.awaiting_teleport = false;
+    // Keep an armed /who across this key change: Bed Wars Duels fires the start
+    // banner while still keyed "duels", then the "BED WARS" board changes the key
+    // here. Disarming would lose the /who and skip the opponent stat-check.
     st.queue.current_map = None;
     // JS `proxy.onGameChanged`. Team/tab state is cleared on the server-switch respawn.
     super::gametrack::on_game_changed(st, s, key);

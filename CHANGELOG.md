@@ -9,6 +9,17 @@ When you bump the version, rename **Unreleased** to the new version and date:
 the release workflow refuses a tag with no entry here and copies the entry into
 the GitHub release notes.
 
+## [3.11.2] - 2027-01-02
+
+### Fixed
+
+- Bed Wars Duels opponent auto stat-check. Entering from the Duels lobby, the
+  start banner arms `/who` while still keyed `duels`, then the `BED WARS`
+  scoreboard changed the game key and wiped the armed trigger before it could
+  fire. The arming now survives that key change, and `/who` always runs once a
+  start banner is seen (the banner only appears in Bed Wars/SkyWars, never in
+  plain Duels), so the opponent is stat-checked.
+
 ## [3.11.1] - 2027-01-02
 
 ### Added
